@@ -1,15 +1,14 @@
 import { randomUUID } from 'crypto'
 import config from '../../config'
-import { putItem, queryItems } from './dynamoClient'
+import { putItem, queryFirstItem } from './dynamoClient'
 import type { GrowattStats } from '../../integrations/growatt'
 
-// Keep existing deviceStats records untouched. Different partition key
-// allows historical Growatt samples in the same DynamoDB table.
-export async function saveGrowattStats(stats: GrowattStats): Promise<void> {
+export async function saveGrowattStats(stats: GrowattStats, deviceSn: string): Promise<void> {
   await putItem(config.DEVICE_STATS_TABLE_NAME, {
     id: randomUUID(),
     type: 'growattStats',
     timestamp: new Date().toISOString(),
+    deviceSn,
     payload: stats,
   })
 }
@@ -17,18 +16,28 @@ export async function saveGrowattStats(stats: GrowattStats): Promise<void> {
 export type GrowattStatsRecord = {
   type: 'growattStats'
   timestamp: string
+  deviceSn: string
   payload: GrowattStats
 }
 
-export async function fetchLatestGrowattStats(): Promise<GrowattStatsRecord | null> {
-  const items = await queryItems<GrowattStatsRecord>({
+export async function fetchLatestGrowattStats(deviceSn: string): Promise<GrowattStatsRecord | null> {
+  return queryFirstItem<GrowattStatsRecord>({
     TableName: config.DEVICE_STATS_TABLE_NAME,
     KeyConditionExpression: '#type = :type',
-    ExpressionAttributeNames: { '#type': 'type' },
-    ExpressionAttributeValues: { ':type': 'growattStats' },
+    FilterExpression: '#sn = :sn AND #payload.#lost = :online',
+    ExpressionAttributeNames: {
+      '#type': 'type',
+      '#sn': 'deviceSn',
+      '#payload': 'payload',
+      '#lost': 'lost',
+    },
+    ExpressionAttributeValues: {
+      ':type': 'growattStats',
+      ':sn': deviceSn,
+      ':online': false,
+    },
     ScanIndexForward: false,
     ConsistentRead: true,
-    Limit: 1,
+    Limit: 100,
   })
-  return items[0] ?? null
 }
