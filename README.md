@@ -168,35 +168,53 @@ Tuya daily generation is matched by device ID against the latest snapshot from t
 
 ### Compact /solar output
 
-The short report follows the previous `/mppt_totals` style:
+The report follows the previous `/mppt_totals` style, with Growatt PV
+generation appended as the final component in both breakdowns:
 
 ```text
 #solar
-☀️ Generation: 526.0 W
-MPPT: 312.0 W (100.6 + 160.3 + 0.0 + 51.1)
-Growatt: 214.0 W
+
+⚡ Current: 9.7 A
+
+🔋 Voltage: 54.2 V (100%)
+
+🔌 Power: 526.0 W
+
+🔢 (100.6 + 160.3 + 0.0 + 51.1 + 214.0)
+
 📈 Total: 5845.1 kWh
+
 📊 Today: 0.8 kWh
-MPPT: 0.4 kWh (0.1 + 0.2 + 0.0 + 0.1)
-Growatt: 0.4 kWh
-🏠 House: 1171.0 W
-🏠 Today: 8.4 kWh
-🔌 Grid: 0.0 W
+
+🔢 (0.1 + 0.2 + 0.0 + 0.1 + 0.4)
 ```
 
-`Total` is the sum of the **currently configured** Tuya MPPT lifetime
-counters and the Growatt PV lifetime counter, not a persisted all-time
-accounting baseline. Tuya daily values are estimated from the previous
-UTC day's latest snapshot. Missing provider data produces `—` for
-combined figures, not a misleading partial sum; missing controller
-daily baselines are also shown as `—`. The report no longer displays
-battery telemetry, temperature, Growatt timestamp, `lost`, or stale
-warnings. Raw Growatt samples are still stored in DynamoDB.
+Current combines the measured external MPPT battery-side currents and
+Growatt PV power divided by battery bus voltage. It is an estimate of
+solar generation expressed as battery-side current, not net battery
+charging current or a sum of PV string currents. Battery voltage prefers
+the live Tuya reading, falling back to Growatt; the displayed SOC is the
+same voltage-derived estimate used by /mppt_totals.
+
+Growatt samples are reused from DynamoDB for five minutes after retrieval
+to avoid unnecessary API calls. On API failure or device offline, the
+latest non-offline stored sample can be used for up to one hour. Cached
+reports append `🕒 Growatt cache: N min ago`, where age refers to the
+stored retrieval time, not the inverter measurement time. Cloud telemetry
+may itself be delayed. Cache hits do not create duplicate samples.
+Previous-Kyiv-day cached samples do not contribute to Today's total.
+Concurrent invocations are not protected by a distributed lock.
+
+Total is the sum of currently configured MPPT lifetime counters and
+Growatt PV lifetime production. Missing provider data produces an em dash
+for combined figures rather than a misleading partial sum. Missing daily
+baselines are also shown as an em dash. House and grid telemetry are not
+displayed but raw Growatt samples remain stored in DynamoDB.
 
 ### Estimated net battery power (Growatt + external MPPT)
 
 The battery estimate helper is kept for future diagnostics, but the
-compact `/solar` report no longer displays battery telemetry.
+compact `/solar` report does not display net battery power.
 The calculation is an **estimate**, not a BMS measurement:
 
 `Net battery (W) ≈ MakeSkyBlue DC power (W) − Growatt pBat (W)`

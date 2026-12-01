@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import config from '../../config'
-import { putItem } from './dynamoClient'
+import { putItem, queryItems } from './dynamoClient'
 import type { GrowattStats } from '../../integrations/growatt'
 
 // Keep existing deviceStats records untouched. Different partition key
@@ -12,4 +12,23 @@ export async function saveGrowattStats(stats: GrowattStats): Promise<void> {
     timestamp: new Date().toISOString(),
     payload: stats,
   })
+}
+
+export type GrowattStatsRecord = {
+  type: 'growattStats'
+  timestamp: string
+  payload: GrowattStats
+}
+
+export async function fetchLatestGrowattStats(): Promise<GrowattStatsRecord | null> {
+  const items = await queryItems<GrowattStatsRecord>({
+    TableName: config.DEVICE_STATS_TABLE_NAME,
+    KeyConditionExpression: '#type = :type',
+    ExpressionAttributeNames: { '#type': 'type' },
+    ExpressionAttributeValues: { ':type': 'growattStats' },
+    ScanIndexForward: false,
+    ConsistentRead: true,
+    Limit: 1,
+  })
+  return items[0] ?? null
 }
