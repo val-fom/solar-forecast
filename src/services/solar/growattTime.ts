@@ -18,14 +18,19 @@ function localAsUtc(timestamp: number): number {
 
 export function parseGrowattTime(value: string): number | undefined {
   const normalized = value.trim().replace(' ', 'T')
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(normalized)) {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})((?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))?$/i.exec(normalized)
+  if (!match) return undefined
+
+  // Validate the calendar components before applying any explicit offset.
+  // Date.parse alone silently normalizes dates such as February 29 in 2026.
+  const wallClock = Date.parse(match[1] + 'Z')
+  if (!Number.isFinite(wallClock) ||
+    new Date(wallClock).toISOString().slice(0, 19) !== match[1]) return undefined
+
+  if (match[2]) {
     const timestamp = Date.parse(normalized)
     return Number.isFinite(timestamp) ? timestamp : undefined
   }
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(normalized)) return undefined
-  const wallClock = Date.parse(normalized + 'Z')
-  if (!Number.isFinite(wallClock) ||
-    new Date(wallClock).toISOString().slice(0, 19) !== normalized) return undefined
 
   // Test offsets on either side of the local date to handle DST transitions.
   // In an ambiguous repeated hour, choose the earlier instant conservatively.
