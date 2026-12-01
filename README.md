@@ -162,7 +162,7 @@ Important accounting notes:
   verified against actual operating conditions.
 - Check Growatt `time`: cloud data can be delayed.
 
-The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Growatt samples as `growattStats` records in the existing DynamoDB table. The raw Growatt counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented.
+The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Growatt samples under the `growattStats#<deviceSn>` partition key in the existing DynamoDB table. The raw Growatt counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented.
 
 Tuya daily generation is matched by device ID against the latest snapshot from the previous UTC day. A missing baseline or decreasing counter is omitted rather than being reported as negative generation. This baseline is not a precise Kyiv-local midnight measurement, and Growatt's daily counters can reset at a different day boundary.
 
@@ -192,8 +192,8 @@ same voltage-derived estimate used by /mppt_totals.
 Growatt samples are reused from DynamoDB for five minutes after retrieval
 to avoid unnecessary API calls. On API failure or device offline, the
 latest non-offline stored sample for the configured inverter is used even
-if older than one hour. Records without a matching device serial are not
-eligible; a new successful request is required to populate the scoped cache. Cached
+if older than one hour. Older records under the shared `growattStats` partition remain stored but are
+not eligible for cache lookup; a new successful request populates the inverter-specific partition. Cached
 reports append `🕒 Growatt cache: N min ago`, where age refers to the
 stored retrieval time, not the inverter measurement time. Cloud telemetry
 may itself be delayed. Cache hits do not create duplicate samples.
