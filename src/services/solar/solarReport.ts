@@ -13,9 +13,28 @@ export type SolarReport = {
 
 const CACHE_WINDOW_MS = 5 * 60 * 1000
 
+// Expose only known, non-sensitive diagnostic messages to Telegram.
+function growattErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (/^Growatt API HTTP status \d{3}$/.test(message)) return message
+  if (/^Growatt API returned code -?\d+$/.test(message)) return message
+  if (/^(Missing|Invalid) Growatt field: [A-Za-z0-9_]+$/.test(message)) return message
+  if ([
+    'Growatt credentials are not configured',
+    'Growatt device serial is not configured',
+    'Unexpected Growatt API response shape',
+    'Growatt API did not return storage data',
+    'Growatt API did not return the configured device',
+  ].includes(message)) return message
+  if (/aborted after \d+ms$/.test(message)) return 'Growatt request timed out'
+  if (error instanceof SyntaxError) return 'Growatt invalid JSON response'
+  return 'Growatt request failed (see CloudWatch)'
+}
+
 async function getGrowattForReport(): Promise<{
   stats: GrowattStats
   cachedAt?: string
+  warning?: string
 }> {
   const deviceSn = process.env.GROWATT_DEVICE_SN?.trim()
   if (!deviceSn) throw new Error('Growatt device serial is not configured')
@@ -24,18 +43,17 @@ async function getGrowattForReport(): Promise<{
     return null
   })
   const age = cached ? Date.now() - Date.parse(cached.timestamp) : Infinity
-  if (cached && !cached.payload.lost && age >= 0 && age < CACHE_WINDOW_MS) {
+  if (cached && age >= 0 && age < CACHE_WINDOW_MS) {
     return { stats: cached.payload, cachedAt: cached.timestamp }
   }
 
   let stats: GrowattStats
   try {
     stats = await getGrowattStats()
-    if (stats.lost) throw new Error('Growatt device offline')
   } catch (error) {
     console.error('Growatt request failed:', error)
-    if (cached && !cached.payload.lost && Date.now() >= Date.parse(cached.timestamp)) {
-      return { stats: cached.payload, cachedAt: cached.timestamp }
+    if (cached && Date.now() >= Date.parse(cached.timestamp)) {
+      return { stats: cached.payload, cachedAt: cached.timestamp, warning: growattErrorMessage(error) }
     }
     throw error
   }
@@ -59,7 +77,9 @@ export async function getSolarReport(): Promise<SolarReport> {
     growattCachedAt: growatt.status === 'fulfilled' ? growatt.value.cachedAt : undefined,
     errors: [
       ...(tuya.status === 'rejected' ? ['Tuya MPPT unavailable'] : []),
-      ...(growatt.status === 'rejected' ? ['Growatt unavailable'] : []),
+      ...(growatt.status === 'rejected'
+        ? [growattErrorMessage(growatt.reason)]
+        : growatt.value.warning ? [growatt.value.warning] : []),
     ],
   }
 }
@@ -122,6 +142,7 @@ export function formatSolarReport(report: SolarReport): string[] {
     const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(growattCachedAt)) / 60000))
     lines.push('🕒 Growatt cache: ' + minutes + ' min ago')
   }
+  if (growatt?.lost) lines.push('⚠️ Growatt offline flag — data may be stale' + (growatt.time ? ' (' + growatt.time + ')' : ''))
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))
   return ['#solar', lines.join('\n')]
 }
