@@ -1,0 +1,77 @@
+name: Deploy to AWS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: solar-forecast-deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  typecheck:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  deploy:
+    needs: typecheck
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Configure AWS credentials using OIDC
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: eu-central-1
+          role-session-name: solar-forecast-deploy
+      - name: Deploy existing dev stack
+        env:
+          SERVERLESS_ACCESS_KEY: ${{ secrets.SERVERLESS_ACCESS_KEY }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          LAT: ${{ secrets.LAT }}
+          LON: ${{ secrets.LON }}
+          SOUTH_ONLY: ${{ secrets.SOUTH_ONLY }}
+          TUYA_ACCESS_ID: ${{ secrets.TUYA_ACCESS_ID }}
+          TUYA_ACCESS_SECRET: ${{ secrets.TUYA_ACCESS_SECRET }}
+          TUYA_DEVICE_ID: ${{ secrets.TUYA_DEVICE_ID }}
+          TUYA_GRID_SENSOR_DEVICE_ID: ${{ secrets.TUYA_GRID_SENSOR_DEVICE_ID }}
+          TUYA_ENDPOINT: ${{ secrets.TUYA_ENDPOINT }}
+          GROWATT_API_TOKEN: ${{ secrets.GROWATT_API_TOKEN }}
+          GROWATT_DEVICE_SN: ${{ secrets.GROWATT_DEVICE_SN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SERVERLESS_ACCESS_KEY TELEGRAM_TOKEN TELEGRAM_CHAT_ID LAT LON SOUTH_ONLY TUYA_ACCESS_ID TUYA_ACCESS_SECRET TUYA_DEVICE_ID TUYA_GRID_SENSOR_DEVICE_ID TUYA_ENDPOINT GROWATT_API_TOKEN GROWATT_DEVICE_SN; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing deployment secret: $name"
+              exit 1
+            fi
+          done
+          npx --yes --package=serverless@4 serverless deploy --stage dev --region eu-central-1
