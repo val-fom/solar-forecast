@@ -11,6 +11,9 @@ provider:
   name: aws
   runtime: nodejs20.x
   region: eu-central-1
+  # Reuse the provisioned bucket without requiring s3:CreateBucket in CI.
+  deploymentBucket:
+    name: serverless-framework-deployments-eu-central-1-35894acd-9481
   iam:
     role:
       statements:
