@@ -135,8 +135,8 @@ Growatt environment variables (required to enable Growatt reporting):
 
 The official OpenAPI V4 query uses `POST https://openapi.growatt.com/v4/new-api/queryLastData`
 with `deviceType=storage` and `deviceSn`, authenticated via a `token` header.
-Never commit the token. The report shows a warning instead of inventing a
-combined total if a provider fails.
+Never commit the token. The report shows partial totals and a warning if a provider fails and
+no eligible cache exists.
 
 Keep `TUYA_DEVICE_ID` aligned with the MPPT controllers included in the report.
 The compact `/solar` output lists each controller in configuration order
@@ -162,7 +162,7 @@ Important accounting notes:
   verified against actual operating conditions.
 - Check Growatt `time`: cloud data can be delayed.
 
-The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Growatt samples as `growattStats` records in the existing DynamoDB table. The raw Growatt counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented.
+The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Growatt samples under the `growattStats#<deviceSn>` partition key in the existing DynamoDB table. The raw Growatt counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented.
 
 Tuya daily generation is matched by device ID against the latest snapshot from the previous UTC day. A missing baseline or decreasing counter is omitted rather than being reported as negative generation. This baseline is not a precise Kyiv-local midnight measurement, and Growatt's daily counters can reset at a different day boundary.
 
@@ -173,19 +173,12 @@ generation appended as the final component in both breakdowns:
 
 ```text
 #solar
-
 ⚡ Current: 9.7 A
-
 🔋 Voltage: 54.2 V (100%)
-
 🔌 Power: 526.0 W
-
 🔢 (100.6 + 160.3 + 0.0 + 51.1 + 214.0)
-
 📈 Total: 5845.1 kWh
-
 📊 Today: 0.8 kWh
-
 🔢 (0.1 + 0.2 + 0.0 + 0.1 + 0.4)
 ```
 
@@ -198,7 +191,9 @@ same voltage-derived estimate used by /mppt_totals.
 
 Growatt samples are reused from DynamoDB for five minutes after retrieval
 to avoid unnecessary API calls. On API failure or device offline, the
-latest non-offline stored sample can be used for up to one hour. Cached
+latest non-offline stored sample for the configured inverter is used even
+if older than one hour. Older records under the shared `growattStats` partition remain stored but are
+not eligible for cache lookup; a new successful request populates the inverter-specific partition. Cached
 reports append `🕒 Growatt cache: N min ago`, where age refers to the
 stored retrieval time, not the inverter measurement time. Cloud telemetry
 may itself be delayed. Cache hits do not create duplicate samples.
@@ -206,9 +201,9 @@ Previous-Kyiv-day cached samples do not contribute to Today's total.
 Concurrent invocations are not protected by a distributed lock.
 
 Total is the sum of currently configured MPPT lifetime counters and
-Growatt PV lifetime production. Missing provider data produces an em dash
-for combined figures rather than a misleading partial sum. Missing daily
-baselines are also shown as an em dash. House and grid telemetry are not
+Growatt PV lifetime production. Missing provider data produces a sum of known contributions marked
+`(partial)`. An em dash is used when no contribution is known. Missing daily
+baselines are shown as an em dash in the breakdown. House and grid telemetry are not
 displayed but raw Growatt samples remain stored in DynamoDB.
 
 ### Estimated net battery power (Growatt + external MPPT)

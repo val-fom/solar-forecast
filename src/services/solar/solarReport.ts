@@ -12,13 +12,14 @@ export type SolarReport = {
 }
 
 const CACHE_WINDOW_MS = 5 * 60 * 1000
-const MAX_FALLBACK_AGE_MS = 60 * 60 * 1000
 
 async function getGrowattForReport(): Promise<{
   stats: GrowattStats
   cachedAt?: string
 }> {
-  const cached = await fetchLatestGrowattStats().catch((error) => {
+  const deviceSn = process.env.GROWATT_DEVICE_SN?.trim()
+  if (!deviceSn) throw new Error('Growatt device serial is not configured')
+  const cached = await fetchLatestGrowattStats(deviceSn).catch((error) => {
     console.error('Growatt cache lookup failed:', error)
     return null
   })
@@ -33,14 +34,14 @@ async function getGrowattForReport(): Promise<{
     if (stats.lost) throw new Error('Growatt device offline')
   } catch (error) {
     console.error('Growatt request failed:', error)
-    if (cached && !cached.payload.lost && age >= 0 && age <= MAX_FALLBACK_AGE_MS) {
+    if (cached && !cached.payload.lost && Date.now() >= Date.parse(cached.timestamp)) {
       return { stats: cached.payload, cachedAt: cached.timestamp }
     }
     throw error
   }
 
   try {
-    await saveGrowattStats(stats)
+    await saveGrowattStats(stats, deviceSn)
   } catch (error) {
     console.error('Growatt stats persistence failed:', error)
   }
@@ -79,34 +80,42 @@ export function formatSolarReport(report: SolarReport): string[] {
   const soc = voltage !== undefined ? Math.floor(getSOC(voltage)) : undefined
   const batteryIcon = soc === undefined || soc < 0 ? '❌' : soc < 25 ? '🪫' : '🔋'
 
-  // Growatt PV power / bus voltage is a DC-bus equivalent, not net battery current.
-  const current = tuya && growatt && voltage !== undefined
-    ? tuya.totals.bat_current + growatt.pvPower / voltage
+  // Use the known contributions, without silently presenting partial totals as complete.
+  const sumKnown = (...values: (number | undefined)[]): number | undefined => {
+    const known = values.filter((value): value is number =>
+      value !== undefined && Number.isFinite(value))
+    return known.length ? known.reduce((sum, value) => sum + value, 0) : undefined
+  }
+  const growattCurrent = growatt && voltage !== undefined
+    ? growatt.pvPower / voltage
     : undefined
-  const power = tuya && growatt ? tuya.totals.power + growatt.pvPower : undefined
-  const total = tuya && growatt ? tuya.totals.electric_total + growatt.pvTotal : undefined
+  const current = sumKnown(tuya?.totals.bat_current, growattCurrent)
+  const power = sumKnown(tuya?.totals.power, growatt?.pvPower)
+  const total = sumKnown(tuya?.totals.electric_total, growatt?.pvTotal)
   const cachedFromPreviousDay = growattCachedAt !== undefined &&
     kyivDay(new Date(growattCachedAt)) !== kyivDay(new Date())
   const growattToday = cachedFromPreviousDay ? undefined : growatt?.pvToday
   const mpptToday = tuya?.totals.electric_total_diff
-  const today = mpptToday !== undefined && growattToday !== undefined
-    ? mpptToday + growattToday
-    : undefined
+  const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
+  const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), growattToday)
 
   const powers = tuya ? tuya.devicesStats.map((device) => fmt(device.power)) : ['—']
-  const daily = tuya
-    ? tuya.devicesStats.map((device) => fmt(device.electric_total_diff))
-    : ['—']
+  const daily = tuya ? mpptDaily.map(fmt) : ['—']
   powers.push(fmt(growatt?.pvPower))
   daily.push(fmt(growattToday))
 
+  const complete = (...values: (number | undefined)[]): boolean =>
+    values.every((value) => value !== undefined && Number.isFinite(value))
+  const display = (value: number | undefined, unit: string, isComplete: boolean): string =>
+    fmt(value) + ' ' + unit + (value !== undefined && !isComplete ? ' (partial)' : '')
+
   const lines = [
-    '⚡ Current: ' + fmt(current) + ' A',
+    '⚡ Current: ' + display(current, 'A', complete(tuya?.totals.bat_current, growattCurrent)),
     batteryIcon + ' Voltage: ' + fmt(voltage) + ' V (' + (soc === undefined || soc < 0 ? '—' : soc) + '%)',
-    '🔌 Power: ' + fmt(power) + ' W',
+    '🔌 Power: ' + display(power, 'W', complete(tuya?.totals.power, growatt?.pvPower)),
     '🔢 (' + powers.join(' + ') + ')',
-    '📈 Total: ' + fmt(total) + ' kWh',
-    '📊 Today: ' + fmt(today) + ' kWh',
+    '📈 Total: ' + display(total, 'kWh', complete(tuya?.totals.electric_total, growatt?.pvTotal)),
+    '📊 Today: ' + display(today, 'kWh', complete(mpptToday, growattToday)),
     '🔢 (' + daily.join(' + ') + ')',
   ]
   if (growattCachedAt) {
@@ -114,5 +123,5 @@ export function formatSolarReport(report: SolarReport): string[] {
     lines.push('🕒 Growatt cache: ' + minutes + ' min ago')
   }
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))
-  return ['#solar', lines.join('\n\n')]
+  return ['#solar', lines.join('\n')]
 }
