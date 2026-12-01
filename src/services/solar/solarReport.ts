@@ -2,6 +2,7 @@ import { getDevicesStats } from '../device-stats/deviceStatsService'
 import { getGrowattStats, type GrowattStats } from '../../integrations/growatt'
 import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
+import { parseGrowattTime, kyivDay } from './growattTime'
 import { fetchLatestGrowattStats, saveGrowattStats } from '../../persistence/dynamo/growattStatsRepository'
 
 export type SolarReport = {
@@ -13,9 +14,28 @@ export type SolarReport = {
 
 const CACHE_WINDOW_MS = 5 * 60 * 1000
 
+// Expose only known, non-sensitive diagnostic messages to Telegram.
+function growattErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : ''
+  if (/^Growatt API HTTP status \d{3}$/.test(message)) return message
+  if (/^Growatt API returned code -?\d+$/.test(message)) return message
+  if (/^(Missing|Invalid) Growatt field: [A-Za-z0-9_]+$/.test(message)) return message
+  if ([
+    'Growatt credentials are not configured',
+    'Growatt device serial is not configured',
+    'Unexpected Growatt API response shape',
+    'Growatt API did not return storage data',
+    'Growatt API did not return the configured device',
+  ].includes(message)) return message
+  if (/aborted after \d+ms$/.test(message)) return 'Growatt request timed out'
+  if (error instanceof SyntaxError) return 'Growatt invalid JSON response'
+  return 'Growatt request failed (see CloudWatch)'
+}
+
 async function getGrowattForReport(): Promise<{
   stats: GrowattStats
   cachedAt?: string
+  warning?: string
 }> {
   const deviceSn = process.env.GROWATT_DEVICE_SN?.trim()
   if (!deviceSn) throw new Error('Growatt device serial is not configured')
@@ -24,18 +44,17 @@ async function getGrowattForReport(): Promise<{
     return null
   })
   const age = cached ? Date.now() - Date.parse(cached.timestamp) : Infinity
-  if (cached && !cached.payload.lost && age >= 0 && age < CACHE_WINDOW_MS) {
+  if (cached && age >= 0 && age < CACHE_WINDOW_MS) {
     return { stats: cached.payload, cachedAt: cached.timestamp }
   }
 
   let stats: GrowattStats
   try {
     stats = await getGrowattStats()
-    if (stats.lost) throw new Error('Growatt device offline')
   } catch (error) {
     console.error('Growatt request failed:', error)
-    if (cached && !cached.payload.lost && Date.now() >= Date.parse(cached.timestamp)) {
-      return { stats: cached.payload, cachedAt: cached.timestamp }
+    if (cached && Date.now() >= Date.parse(cached.timestamp)) {
+      return { stats: cached.payload, cachedAt: cached.timestamp, warning: growattErrorMessage(error) }
     }
     throw error
   }
@@ -59,7 +78,9 @@ export async function getSolarReport(): Promise<SolarReport> {
     growattCachedAt: growatt.status === 'fulfilled' ? growatt.value.cachedAt : undefined,
     errors: [
       ...(tuya.status === 'rejected' ? ['Tuya MPPT unavailable'] : []),
-      ...(growatt.status === 'rejected' ? ['Growatt unavailable'] : []),
+      ...(growatt.status === 'rejected'
+        ? [growattErrorMessage(growatt.reason)]
+        : growatt.value.warning ? [growatt.value.warning] : []),
     ],
   }
 }
@@ -68,8 +89,6 @@ const fmt = (n: number | undefined): string =>
   n !== undefined && Number.isFinite(n) ? n.toFixed(1) : '—'
 const validVoltage = (n: number | undefined): n is number =>
   n !== undefined && Number.isFinite(n) && n > 0
-const kyivDay = (date: Date): string =>
-  date.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' })
 
 export function formatSolarReport(report: SolarReport): string[] {
   const { tuya, growatt, growattCachedAt } = report
@@ -92,9 +111,13 @@ export function formatSolarReport(report: SolarReport): string[] {
   const current = sumKnown(tuya?.totals.bat_current, growattCurrent)
   const power = sumKnown(tuya?.totals.power, growatt?.pvPower)
   const total = sumKnown(tuya?.totals.electric_total, growatt?.pvTotal)
-  const cachedFromPreviousDay = growattCachedAt !== undefined &&
-    kyivDay(new Date(growattCachedAt)) !== kyivDay(new Date())
-  const growattToday = cachedFromPreviousDay ? undefined : growatt?.pvToday
+  const now = Date.now()
+  const measuredAt = growatt ? parseGrowattTime(growatt.time) : undefined
+  const measurementAge = measuredAt !== undefined ? now - measuredAt : undefined
+  const measurementIsKnown = measurementAge !== undefined && measurementAge >= 0
+  const growattToday = measurementIsKnown && measuredAt !== undefined &&
+    kyivDay(new Date(measuredAt)) === kyivDay(new Date(now))
+    ? growatt?.pvToday : undefined
   const mpptToday = tuya?.totals.electric_total_diff
   const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
   const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), growattToday)
@@ -121,6 +144,16 @@ export function formatSolarReport(report: SolarReport): string[] {
   if (growattCachedAt) {
     const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(growattCachedAt)) / 60000))
     lines.push('🕒 Growatt cache: ' + minutes + ' min ago')
+  }
+  if (growatt) {
+    if (!measurementIsKnown || measurementAge === undefined) {
+      lines.push('⚠️ Growatt measurement time unknown')
+    } else if (measurementAge >= CACHE_WINDOW_MS || growattCachedAt || growatt.lost) {
+      const minutes = Math.floor(measurementAge / 60000)
+      lines.push('🕒 Growatt data: ' + minutes + ' min old' +
+        (measurementAge >= CACHE_WINDOW_MS ? ' (stale)' : ''))
+    }
+    if (growatt.lost) lines.push('⚠️ Growatt lost: true (connection flag)')
   }
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))
   return ['#solar', lines.join('\n')]

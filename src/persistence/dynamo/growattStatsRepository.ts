@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
 import config from '../../config'
-import { putItem, queryFirstItem } from './dynamoClient'
+import { putItem, queryItems } from './dynamoClient'
 import type { GrowattStats } from '../../integrations/growatt'
 
 const partitionKey = (deviceSn: string): string => `growattStats#${deviceSn}`
@@ -23,21 +23,18 @@ export type GrowattStatsRecord = {
 }
 
 export async function fetchLatestGrowattStats(deviceSn: string): Promise<GrowattStatsRecord | null> {
-  return queryFirstItem<GrowattStatsRecord>({
+  const items = await queryItems<GrowattStatsRecord>({
     TableName: config.DEVICE_STATS_TABLE_NAME,
     KeyConditionExpression: '#type = :type',
-    FilterExpression: '#payload.#lost = :online',
     ExpressionAttributeNames: {
       '#type': 'type',
-      '#payload': 'payload',
-      '#lost': 'lost',
     },
     ExpressionAttributeValues: {
       ':type': partitionKey(deviceSn),
-      ':online': false,
     },
     ScanIndexForward: false,
     ConsistentRead: true,
-    Limit: 100,
+    Limit: 1,
   })
+  return items[0] ?? null
 }
