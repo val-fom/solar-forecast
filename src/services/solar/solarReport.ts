@@ -2,6 +2,7 @@ import { getDevicesStats } from '../device-stats/deviceStatsService'
 import { getGrowattStats, type GrowattStats } from '../../integrations/growatt'
 import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
+import { parseGrowattTime, kyivDay } from './growattTime'
 import { fetchLatestGrowattStats, saveGrowattStats } from '../../persistence/dynamo/growattStatsRepository'
 
 export type SolarReport = {
@@ -88,8 +89,6 @@ const fmt = (n: number | undefined): string =>
   n !== undefined && Number.isFinite(n) ? n.toFixed(1) : '—'
 const validVoltage = (n: number | undefined): n is number =>
   n !== undefined && Number.isFinite(n) && n > 0
-const kyivDay = (date: Date): string =>
-  date.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' })
 
 export function formatSolarReport(report: SolarReport): string[] {
   const { tuya, growatt, growattCachedAt } = report
@@ -112,9 +111,13 @@ export function formatSolarReport(report: SolarReport): string[] {
   const current = sumKnown(tuya?.totals.bat_current, growattCurrent)
   const power = sumKnown(tuya?.totals.power, growatt?.pvPower)
   const total = sumKnown(tuya?.totals.electric_total, growatt?.pvTotal)
-  const cachedFromPreviousDay = growattCachedAt !== undefined &&
-    kyivDay(new Date(growattCachedAt)) !== kyivDay(new Date())
-  const growattToday = cachedFromPreviousDay ? undefined : growatt?.pvToday
+  const now = Date.now()
+  const measuredAt = growatt ? parseGrowattTime(growatt.time) : undefined
+  const measurementAge = measuredAt !== undefined ? now - measuredAt : undefined
+  const measurementIsKnown = measurementAge !== undefined && measurementAge >= 0
+  const growattToday = measurementIsKnown && measuredAt !== undefined &&
+    kyivDay(new Date(measuredAt)) === kyivDay(new Date(now))
+    ? growatt?.pvToday : undefined
   const mpptToday = tuya?.totals.electric_total_diff
   const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
   const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), growattToday)
@@ -142,7 +145,16 @@ export function formatSolarReport(report: SolarReport): string[] {
     const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(growattCachedAt)) / 60000))
     lines.push('🕒 Growatt cache: ' + minutes + ' min ago')
   }
-  if (growatt?.lost) lines.push('⚠️ Growatt offline flag — data may be stale' + (growatt.time ? ' (' + growatt.time + ')' : ''))
+  if (growatt) {
+    if (!measurementIsKnown || measurementAge === undefined) {
+      lines.push('⚠️ Growatt measurement time unknown')
+    } else if (measurementAge >= CACHE_WINDOW_MS || growattCachedAt || growatt.lost) {
+      const minutes = Math.floor(measurementAge / 60000)
+      lines.push('🕒 Growatt data: ' + minutes + ' min old' +
+        (measurementAge >= CACHE_WINDOW_MS ? ' (stale)' : ''))
+    }
+    if (growatt.lost) lines.push('⚠️ Growatt lost: true (connection flag)')
+  }
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))
   return ['#solar', lines.join('\n')]
 }
