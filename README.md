@@ -190,14 +190,22 @@ the live Tuya reading, falling back to Growatt; the displayed SOC is the
 same voltage-derived estimate used by /mppt_totals.
 
 Growatt samples are reused from DynamoDB for five minutes after retrieval
-to avoid unnecessary API calls. On API failure or device offline, the
-latest non-offline stored sample for the configured inverter is used even
+to avoid unnecessary API calls. On API failure, the
+latest successfully parsed sample for the configured inverter is used even
 if older than one hour. Older records under the shared `growattStats` partition remain stored but are
 not eligible for cache lookup; a new successful request populates the inverter-specific partition. Cached
 reports append `🕒 Growatt cache: N min ago`, where age refers to the
 stored retrieval time, not the inverter measurement time. Cloud telemetry
 may itself be delayed. Cache hits do not create duplicate samples.
-Previous-Kyiv-day cached samples do not contribute to Today's total.
+The Growatt connection flag `lost` is not an API error and does not invalidate
+successfully parsed numeric readings. A separate warning is displayed when true.
+Measurement freshness is calculated from Growatt `time`, not cache retrieval
+time. Offset-free timestamps are interpreted in Europe/Kyiv (the assumed plant
+time zone); explicit offsets are honored. Measurements at least five minutes old
+are marked stale. Unknown or future measurement times are flagged; their daily
+energy is excluded, as is daily energy measured on a previous Kyiv-local day.
+API failures display a sanitized diagnostic without exposing credentials.
+
 Concurrent invocations are not protected by a distributed lock.
 
 Total is the sum of currently configured MPPT lifetime counters and
