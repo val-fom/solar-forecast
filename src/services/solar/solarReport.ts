@@ -141,19 +141,18 @@ export function formatSolarReport(report: SolarReport): string[] {
     '📊 Today: ' + display(today, 'kWh', complete(mpptToday, growattToday)),
     '🔢 (' + daily.join(' + ') + ')',
   ]
-  if (growattCachedAt) {
-    const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(growattCachedAt)) / 60000))
-    lines.push('🕒 Growatt cache: ' + minutes + ' min ago')
-  }
   if (growatt) {
+    const cached = growattCachedAt !== undefined ? ' (cached)' : ''
     if (!measurementIsKnown || measurementAge === undefined) {
-      lines.push('⚠️ Growatt measurement time unknown')
-    } else if (measurementAge >= CACHE_WINDOW_MS || growattCachedAt || growatt.lost) {
-      const minutes = Math.floor(measurementAge / 60000)
-      lines.push('🕒 Growatt data: ' + minutes + ' min old' +
-        (measurementAge >= CACHE_WINDOW_MS ? ' (stale)' : ''))
+      lines.push('⚠️ Growatt measurement time unknown' + cached)
+    } else {
+      const seconds = Math.floor(measurementAge / 1000)
+      const stale = measurementAge >= CACHE_WINDOW_MS ? ', stale' : ''
+      const status = growattCachedAt !== undefined
+        ? ' (cached' + stale + ')'
+        : stale ? ' (stale)' : ''
+      lines.push('🕒 Growatt data: ' + seconds + ' s old' + status)
     }
-    if (growatt.lost) lines.push('⚠️ Growatt lost: true (connection flag)')
   }
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))
   return ['#solar', lines.join('\n')]
