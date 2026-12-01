@@ -3,10 +3,12 @@ import config from '../../config'
 import { putItem, queryFirstItem } from './dynamoClient'
 import type { GrowattStats } from '../../integrations/growatt'
 
+const partitionKey = (deviceSn: string): string => `growattStats#${deviceSn}`
+
 export async function saveGrowattStats(stats: GrowattStats, deviceSn: string): Promise<void> {
   await putItem(config.DEVICE_STATS_TABLE_NAME, {
     id: randomUUID(),
-    type: 'growattStats',
+    type: partitionKey(deviceSn),
     timestamp: new Date().toISOString(),
     deviceSn,
     payload: stats,
@@ -14,7 +16,7 @@ export async function saveGrowattStats(stats: GrowattStats, deviceSn: string): P
 }
 
 export type GrowattStatsRecord = {
-  type: 'growattStats'
+  type: string
   timestamp: string
   deviceSn: string
   payload: GrowattStats
@@ -24,16 +26,14 @@ export async function fetchLatestGrowattStats(deviceSn: string): Promise<Growatt
   return queryFirstItem<GrowattStatsRecord>({
     TableName: config.DEVICE_STATS_TABLE_NAME,
     KeyConditionExpression: '#type = :type',
-    FilterExpression: '#sn = :sn AND #payload.#lost = :online',
+    FilterExpression: '#payload.#lost = :online',
     ExpressionAttributeNames: {
       '#type': 'type',
-      '#sn': 'deviceSn',
       '#payload': 'payload',
       '#lost': 'lost',
     },
     ExpressionAttributeValues: {
-      ':type': 'growattStats',
-      ':sn': deviceSn,
+      ':type': partitionKey(deviceSn),
       ':online': false,
     },
     ScanIndexForward: false,
