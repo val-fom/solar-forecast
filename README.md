@@ -115,6 +115,68 @@ The local run will send real Telegram messages; ensure you point to a test chat 
    - Send `/mybots`, select your bot, then choose "Edit Commands".
    - Add `/manual_run - Trigger an immediate update`, `/mppt_totals - Fetch the latest device totals`, and `/uptime - Report grid uptime`.
 
+## Manual deployment from GitHub Actions
+
+The **Deploy to AWS** workflow is manual only. It deploys the existing
+`dev` stack in `eu-central-1` from `master`, after a successful TypeScript
+typecheck. Merging a pull request does not automatically deploy.
+
+### One-time setup
+
+1. In GitHub, create the environment `dev` (Settings → Environments).
+   Restrict deployment branches to `master`.
+2. In AWS IAM, configure the GitHub OIDC identity provider
+   `https://token.actions.githubusercontent.com` with audience `sts.amazonaws.com`
+   if it does not exist. Create a deployment role with a trust policy like
+   the following (replace ACCOUNT_ID):
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Principal": {
+         "Federated": "arn:aws:iam::ACCOUNT_ID:oidc-provider/token.actions.githubusercontent.com"
+       },
+       "Action": "sts:AssumeRoleWithWebIdentity",
+       "Condition": {
+         "StringEquals": {
+           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+           "token.actions.githubusercontent.com:sub": "repo:val-fom/solar-forecast:environment:dev"
+         }
+       }
+     }]
+   }
+   ```
+
+   Grant this role the deployment permissions needed by the existing
+   Serverless stack, including CloudFormation, deployment S3 bucket, Lambda,
+   API Gateway, EventBridge, DynamoDB, CloudWatch Logs and scoped IAM role
+   management/pass-role as required. Review the permissions against the
+   actual stack; the Lambda execution role alone is insufficient.
+3. In the GitHub `dev` environment, set the variable
+   `AWS_DEPLOY_ROLE_ARN` to the deployment role ARN.
+4. Add these environment secrets with the values from the existing local
+   deployment configuration. Do not commit the local `.env` or print secrets:
+
+   - `SERVERLESS_ACCESS_KEY` (Serverless Framework v4 key for the existing org)
+   - `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID`
+   - `LAT`, `LON`, `SOUTH_ONLY`
+   - `TUYA_ACCESS_ID`, `TUYA_ACCESS_SECRET`, `TUYA_DEVICE_ID`,
+     `TUYA_GRID_SENSOR_DEVICE_ID`, `TUYA_ENDPOINT`
+   - `GROWATT_API_TOKEN`, `GROWATT_DEVICE_SN`
+
+   All are required in CI to avoid accidentally clearing the existing
+   Growatt configuration or deploying an incomplete bot.
+
+### Run a deployment
+
+Open Actions → Deploy to AWS → Run workflow, select `master`, and run.
+The workflow installs dependencies, checks TypeScript, obtains temporary AWS
+credentials using OIDC, and runs Serverless Framework v4 against the existing
+stage. Concurrent deployments are serialized. Verify the Telegram `/solar`
+command after the first successful deployment.
+
 ## Useful References
 
 - [Serverless schedule event docs](https://www.serverless.com/framework/docs/providers/aws/events/schedule/)
