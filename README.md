@@ -200,14 +200,14 @@ Deye environment variables:
   `INVERTER`), not the `COLLECTOR` data logger. It is shown on the device
   page in the Deye Cloud app and in `POST /v1.0/station/listWithDevice`.
 - `DEYE_STATION_TIME_ZONE` (optional): IANA zone of the station as set in the
-  Deye app; defaults to `Europe/Kyiv`. Deye's daily counters reset at midnight
+  Deye app; defaults to `Europe/Kyiv`. Set it as a **variable** (not a secret)
+  of the GitHub `dev` environment; the deploy workflow forwards it. Deye's daily counters reset at midnight
   in that zone, so set the station's time zone to Kyiv in the app (or put its
   zone here) to keep "Today" aligned.
-- `DEYE_BASE_URL` (optional): defaults to the EU data center,
-  `https://eu1-developer.deyecloud.com/v1.0`.
 
 Never commit these values. Data is read with
-`POST /v1.0/device/latest` (`deviceType: INVERTER`).
+`POST /v1.0/device/latest` (`deviceType: INVERTER`) from the EU data center
+(`eu1-developer.deyecloud.com`); the endpoint is fixed in code.
 
 ### Deye access token
 
@@ -215,7 +215,8 @@ Never commit these values. Data is read with
 60 days (`expiresIn` is in seconds). Repeated logins do not invalidate earlier
 tokens. The token is cached in the existing DynamoDB table under an opaque
 `deyeToken#<key>` partition (an HMAC of the API origin, app ID and account,
-so changing any of them never reuses another account's token) and renewed a
+so changing any of them never reuses another account's token). The row is
+overwritten on renewal, so only the current token is kept; it is renewed a
 week before it expires. If the API
 answers with an auth error (codes 2101017, 2101019, 2101025 or HTTP 401, for
 example after a password reset) the client logs in again once and retries.
@@ -227,8 +228,8 @@ and the last cached sample is shown instead.
 Every Deye request (including reading its body) is limited to 8 s and the
 whole Deye step to 15 s, inside the 28 s Lambda timeout set in
 `serverless.yml`, so a slow Deye cloud still lets `/solar` send the cached
-report. Redirects are refused, so the login body is never sent to another
-host, and the base URL must be an https `deyecloud.com` address.
+report. DynamoDB calls for the Deye cache are limited to 3 s each. Redirects
+are refused, so the login body is never sent to another host.
 
 Keep `TUYA_DEVICE_ID` aligned with the MPPT controllers included in the report.
 The compact `/solar` output lists each controller in configuration order

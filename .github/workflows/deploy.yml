@@ -69,6 +69,8 @@ jobs:
           DEYE_EMAIL: ${{ secrets.DEYE_EMAIL }}
           DEYE_PASSWORD: ${{ secrets.DEYE_PASSWORD }}
           DEYE_DEVICE_SN: ${{ secrets.DEYE_DEVICE_SN }}
+          # Optional, not a secret: a variable of the `dev` environment.
+          DEYE_STATION_TIME_ZONE: ${{ vars.DEYE_STATION_TIME_ZONE }}
         shell: bash
         run: |
           set -euo pipefail

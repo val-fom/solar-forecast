@@ -22,8 +22,6 @@ function deyeErrorMessage(error: unknown): string {
   if (/^(Missing|Invalid) Deye field: [A-Za-z0-9_ -]+$/.test(message)) return message
   if ([
     'Deye credentials are not configured',
-    'Deye base URL is invalid',
-    'Deye base URL must be an https deyecloud.com address',
     'Unexpected Deye API response shape',
     'Deye API did not return device data',
     'Deye API did not return the configured device',

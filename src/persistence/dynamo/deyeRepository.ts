@@ -3,8 +3,15 @@ import config from '../../config'
 import { putItem, queryItems } from './dynamoClient'
 import type { DeyeStats, DeyeToken } from '../../integrations/deye'
 
+// A slow DynamoDB call must not keep /solar from sending its report.
+const DYNAMO_TIMEOUT_MS = 3_000
+const callOptions = () => ({ abortSignal: AbortSignal.timeout(DYNAMO_TIMEOUT_MS) })
+
 const statsKey = (deviceSn: string): string => `deyeStats#${deviceSn}`
 const tokenKey = (scope: string): string => `deyeToken#${scope}`
+// The token row is overwritten in place, so only one credential per scope is
+// ever stored (older tokens stay valid at Deye for ~60 days).
+const TOKEN_SORT_KEY = 'current'
 
 export type DeyeStatsRecord = {
   type: string
@@ -20,7 +27,7 @@ export async function saveDeyeStats(stats: DeyeStats, deviceSn: string): Promise
     timestamp: new Date().toISOString(),
     deviceSn,
     payload: stats,
-  })
+  }, callOptions())
 }
 
 async function latestByType<T>(type: string): Promise<T | null> {
@@ -32,7 +39,7 @@ async function latestByType<T>(type: string): Promise<T | null> {
     ScanIndexForward: false,
     ConsistentRead: true,
     Limit: 1,
-  })
+  }, callOptions())
   return items[0] ?? null
 }
 
@@ -42,14 +49,12 @@ export function fetchLatestDeyeStats(deviceSn: string): Promise<DeyeStatsRecord 
 
 type DeyeTokenRecord = { payload: DeyeToken }
 
-// Tokens live ~60 days, so a new row is written only a few times a year.
 export async function saveDeyeToken(token: DeyeToken, scope: string): Promise<void> {
   await putItem(config.DEVICE_STATS_TABLE_NAME, {
-    id: randomUUID(),
     type: tokenKey(scope),
-    timestamp: new Date().toISOString(),
+    timestamp: TOKEN_SORT_KEY,
     payload: token,
-  })
+  }, callOptions())
 }
 
 export async function fetchLatestDeyeToken(scope: string): Promise<DeyeToken | null> {

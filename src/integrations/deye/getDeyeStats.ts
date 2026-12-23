@@ -1,6 +1,5 @@
 import { createHash } from 'crypto'
 import { fetchLatestDeyeToken, saveDeyeToken } from '../../persistence/dynamo/deyeRepository'
-import { assertTrustedBaseUrl } from './baseUrl'
 import { tokenScope } from './tokenScope'
 import {
   DeyeApiError,
@@ -10,7 +9,9 @@ import {
   type DeyeToken,
 } from './deyeParser'
 
-const DEFAULT_BASE_URL = 'https://eu1-developer.deyecloud.com/v1.0'
+// Fixed on purpose: the login carries the app secret and password digest, so
+// the endpoint is not configurable. EU data center.
+const BASE_URL = 'https://eu1-developer.deyecloud.com/v1.0'
 // One request, including reading its body.
 const REQUEST_TIMEOUT_MS = 8_000
 // Login + telemetry + one retry must finish well inside the Lambda timeout
@@ -38,12 +39,9 @@ function readConfig(): DeyeConfig {
   if (!appId || !appSecret || !email || !password || !deviceSn) {
     throw new Error('Deye credentials are not configured')
   }
-  const baseUrl = assertTrustedBaseUrl(
-    (process.env.DEYE_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/$/, ''),
-  )
   return {
-    appId, appSecret, email, password, deviceSn, baseUrl,
-    scope: tokenScope(baseUrl, appId, email, appSecret),
+    appId, appSecret, email, password, deviceSn, baseUrl: BASE_URL,
+    scope: tokenScope(BASE_URL, appId, email, appSecret),
   }
 }
 

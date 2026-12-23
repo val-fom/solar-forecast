@@ -86,23 +86,6 @@ test('rejects a non-numeric required field', () => {
   )
 })
 
-test('accepts only https deyecloud.com base URLs', async () => {
-  const { assertTrustedBaseUrl } = await import('./baseUrl.ts')
-  assert.equal(
-    assertTrustedBaseUrl('https://eu1-developer.deyecloud.com/v1.0'),
-    'https://eu1-developer.deyecloud.com/v1.0',
-  )
-  for (const bad of [
-    'http://eu1-developer.deyecloud.com/v1.0',
-    'https://deyecloud.com.evil.example/v1.0',
-    'https://evildeyecloud.com/v1.0',
-    'https://example.com/v1.0',
-    'not a url',
-  ]) {
-    assert.throws(() => assertTrustedBaseUrl(bad), /Deye base URL/, bad)
-  }
-})
-
 test('token cache key depends on origin, app and account only', async () => {
   const { tokenScope } = await import('./tokenScope.ts')
   const base = 'https://eu1-developer.deyecloud.com/v1.0'
