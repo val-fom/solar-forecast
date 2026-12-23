@@ -3,6 +3,7 @@ import { getDeyeStats, type DeyeStats } from '../../integrations/deye'
 import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
 import { stationDay } from './stationDay'
+import { legacyPvTotalKwh } from './legacyTotal'
 import { fetchLatestDeyeStats, saveDeyeStats } from '../../persistence/dynamo/deyeRepository'
 
 export type SolarReport = {
@@ -118,7 +119,10 @@ export function formatSolarReport(report: SolarReport): string[] {
     : undefined
   const current = sumKnown(tuya?.totals.bat_current, deyeCurrent)
   const power = sumKnown(tuya?.totals.power, deye?.pvPower)
-  const total = sumKnown(tuya?.totals.electric_total, deye?.pvTotal)
+  // Lifetime energy of retired hardware (Growatt, an old MPPT) is added only
+  // when something live is known, so an outage still shows an em dash.
+  const liveTotal = sumKnown(tuya?.totals.electric_total, deye?.pvTotal)
+  const total = liveTotal === undefined ? undefined : liveTotal + legacyPvTotalKwh()
   const now = Date.now()
   const parsedAt = deye ? Date.parse(deye.time) : NaN
   const measuredAt = Number.isFinite(parsedAt) ? parsedAt : undefined

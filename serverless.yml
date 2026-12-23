@@ -51,6 +51,8 @@ provider:
     TUYA_DEVICE_ID: ${env:TUYA_DEVICE_ID}
     TUYA_GRID_SENSOR_DEVICE_ID: ${env:TUYA_GRID_SENSOR_DEVICE_ID}
     TUYA_ENDPOINT: ${env:TUYA_ENDPOINT}
+    # Lifetime kWh of retired hardware added to the /solar Total (see legacyTotal.ts).
+    LEGACY_PV_TOTAL_KWH: ${env:LEGACY_PV_TOTAL_KWH, ''}
 
 functions:
   morning:
