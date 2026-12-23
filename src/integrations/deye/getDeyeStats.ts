@@ -13,10 +13,10 @@ import {
 // the endpoint is not configurable. EU data center.
 const BASE_URL = 'https://eu1-developer.deyecloud.com/v1.0'
 // One request, including reading its body.
-const REQUEST_TIMEOUT_MS = 8_000
+const REQUEST_TIMEOUT_MS = 6_000
 // Login + telemetry + one retry must finish well inside the Lambda timeout
 // (serverless.yml), leaving time to send the Telegram report.
-const TOTAL_TIMEOUT_MS = 15_000
+const TOTAL_TIMEOUT_MS = 12_000
 // Tokens last about 60 days; renew a week early so a request never races expiry.
 const TOKEN_RENEW_MARGIN_MS = 7 * 24 * 60 * 60 * 1000
 

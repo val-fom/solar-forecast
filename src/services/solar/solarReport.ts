@@ -32,6 +32,14 @@ function deyeErrorMessage(error: unknown): string {
   return 'Deye request failed (see CloudWatch)'
 }
 
+// Upstream response text can end up in exception messages (for example a JSON
+// parse error), so logs get only the error type and a network error code.
+function describeError(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error
+  const code = (error as { cause?: { code?: unknown } })?.cause?.code
+  return typeof code === 'string' ? `${name} ${code}` : name
+}
+
 async function getDeyeForReport(): Promise<{
   stats: DeyeStats
   cachedAt?: string
@@ -52,7 +60,7 @@ async function getDeyeForReport(): Promise<{
   try {
     stats = await getDeyeStats()
   } catch (error) {
-    console.error('Deye request failed:', error)
+    console.error('Deye request failed:', deyeErrorMessage(error), describeError(error))
     if (cached && Date.now() >= Date.parse(cached.timestamp)) {
       return { stats: cached.payload, cachedAt: cached.timestamp, warning: deyeErrorMessage(error) }
     }

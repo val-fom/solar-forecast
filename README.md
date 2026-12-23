@@ -225,10 +225,14 @@ and the last cached sample is shown instead.
 
 ### Timeouts and redirects
 
-Every Deye request (including reading its body) is limited to 8 s and the
-whole Deye step to 15 s, inside the 28 s Lambda timeout set in
-`serverless.yml`, so a slow Deye cloud still lets `/solar` send the cached
-report. DynamoDB calls for the Deye cache are limited to 3 s each. Redirects
+Every Deye request (including reading its body) is limited to 6 s and the
+whole Deye HTTP step to 12 s; DynamoDB calls for the Deye token and cache are
+limited to 2 s each (at most four per report). The worst case stays well
+inside the 28 s Lambda timeout set in `serverless.yml`, so a slow Deye cloud
+still lets `/solar` send the cached report. Errors from the Deye path are
+logged without their message text, since upstream responses could echo a
+token. The Deye credentials are injected only into `morning`, `evening` and
+`manualRun`, not into `uptimeStats`. Redirects
 are refused, so the login body is never sent to another host.
 
 Keep `TUYA_DEVICE_ID` aligned with the MPPT controllers included in the report.

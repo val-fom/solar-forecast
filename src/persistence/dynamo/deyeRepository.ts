@@ -4,7 +4,7 @@ import { putItem, queryItems } from './dynamoClient'
 import type { DeyeStats, DeyeToken } from '../../integrations/deye'
 
 // A slow DynamoDB call must not keep /solar from sending its report.
-const DYNAMO_TIMEOUT_MS = 3_000
+const DYNAMO_TIMEOUT_MS = 2_000
 const callOptions = () => ({ abortSignal: AbortSignal.timeout(DYNAMO_TIMEOUT_MS) })
 
 const statsKey = (deviceSn: string): string => `deyeStats#${deviceSn}`
