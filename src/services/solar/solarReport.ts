@@ -1,46 +1,54 @@
 import { getDevicesStats } from '../device-stats/deviceStatsService'
-import { getGrowattStats, type GrowattStats } from '../../integrations/growatt'
+import { getDeyeStats, type DeyeStats } from '../../integrations/deye'
 import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
-import { parseGrowattTime, kyivDay } from './growattTime'
-import { fetchLatestGrowattStats, saveGrowattStats } from '../../persistence/dynamo/growattStatsRepository'
+import { stationDay } from './stationDay'
+import { fetchLatestDeyeStats, saveDeyeStats } from '../../persistence/dynamo/deyeRepository'
 
 export type SolarReport = {
   tuya?: DevicesStatsResult
-  growatt?: GrowattStats
-  growattCachedAt?: string
+  deye?: DeyeStats
+  deyeCachedAt?: string
   errors: string[]
 }
 
 const CACHE_WINDOW_MS = 5 * 60 * 1000
 
 // Expose only known, non-sensitive diagnostic messages to Telegram.
-function growattErrorMessage(error: unknown): string {
+function deyeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
-  if (/^Growatt API HTTP status \d{3}$/.test(message)) return message
-  if (/^Growatt API returned code -?\d+$/.test(message)) return message
-  if (/^(Missing|Invalid) Growatt field: [A-Za-z0-9_]+$/.test(message)) return message
+  if (/^Deye API HTTP status \d{3}$/.test(message)) return message
+  if (/^Deye API returned code \d+$/.test(message)) return message
+  if (/^(Missing|Invalid) Deye field: [A-Za-z0-9_ -]+$/.test(message)) return message
   if ([
-    'Growatt credentials are not configured',
-    'Growatt device serial is not configured',
-    'Unexpected Growatt API response shape',
-    'Growatt API did not return storage data',
-    'Growatt API did not return the configured device',
+    'Deye credentials are not configured',
+    'Unexpected Deye API response shape',
+    'Deye API did not return device data',
+    'Deye API did not return the configured device',
+    'Deye API did not return an access token',
   ].includes(message)) return message
-  if (/aborted after \d+ms$/.test(message)) return 'Growatt request timed out'
-  if (error instanceof SyntaxError) return 'Growatt invalid JSON response'
-  return 'Growatt request failed (see CloudWatch)'
+  if (/aborted after \d+ms$/.test(message)) return 'Deye request timed out'
+  if (error instanceof SyntaxError) return 'Deye invalid JSON response'
+  return 'Deye request failed (see CloudWatch)'
 }
 
-async function getGrowattForReport(): Promise<{
-  stats: GrowattStats
+// Upstream response text can end up in exception messages (for example a JSON
+// parse error), so logs get only the error type and a network error code.
+function describeError(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error
+  const code = (error as { cause?: { code?: unknown } })?.cause?.code
+  return typeof code === 'string' ? `${name} ${code}` : name
+}
+
+async function getDeyeForReport(): Promise<{
+  stats: DeyeStats
   cachedAt?: string
   warning?: string
 }> {
-  const deviceSn = process.env.GROWATT_DEVICE_SN?.trim()
-  if (!deviceSn) throw new Error('Growatt device serial is not configured')
-  const cached = await fetchLatestGrowattStats(deviceSn).catch((error) => {
-    console.error('Growatt cache lookup failed:', error)
+  const deviceSn = process.env.DEYE_DEVICE_SN?.trim()
+  if (!deviceSn) throw new Error('Deye credentials are not configured')
+  const cached = await fetchLatestDeyeStats(deviceSn).catch((error) => {
+    console.error('Deye cache lookup failed:', error)
     return null
   })
   const age = cached ? Date.now() - Date.parse(cached.timestamp) : Infinity
@@ -48,39 +56,39 @@ async function getGrowattForReport(): Promise<{
     return { stats: cached.payload, cachedAt: cached.timestamp }
   }
 
-  let stats: GrowattStats
+  let stats: DeyeStats
   try {
-    stats = await getGrowattStats()
+    stats = await getDeyeStats()
   } catch (error) {
-    console.error('Growatt request failed:', error)
+    console.error('Deye request failed:', deyeErrorMessage(error), describeError(error))
     if (cached && Date.now() >= Date.parse(cached.timestamp)) {
-      return { stats: cached.payload, cachedAt: cached.timestamp, warning: growattErrorMessage(error) }
+      return { stats: cached.payload, cachedAt: cached.timestamp, warning: deyeErrorMessage(error) }
     }
     throw error
   }
 
   try {
-    await saveGrowattStats(stats, deviceSn)
+    await saveDeyeStats(stats, deviceSn)
   } catch (error) {
-    console.error('Growatt stats persistence failed:', error)
+    console.error('Deye stats persistence failed:', error)
   }
   return { stats }
 }
 
 export async function getSolarReport(): Promise<SolarReport> {
-  const [tuya, growatt] = await Promise.allSettled([
+  const [tuya, deye] = await Promise.allSettled([
     getDevicesStats(),
-    getGrowattForReport(),
+    getDeyeForReport(),
   ])
   return {
     tuya: tuya.status === 'fulfilled' ? tuya.value : undefined,
-    growatt: growatt.status === 'fulfilled' ? growatt.value.stats : undefined,
-    growattCachedAt: growatt.status === 'fulfilled' ? growatt.value.cachedAt : undefined,
+    deye: deye.status === 'fulfilled' ? deye.value.stats : undefined,
+    deyeCachedAt: deye.status === 'fulfilled' ? deye.value.cachedAt : undefined,
     errors: [
       ...(tuya.status === 'rejected' ? ['Tuya MPPT unavailable'] : []),
-      ...(growatt.status === 'rejected'
-        ? [growattErrorMessage(growatt.reason)]
-        : growatt.value.warning ? [growatt.value.warning] : []),
+      ...(deye.status === 'rejected'
+        ? [deyeErrorMessage(deye.reason)]
+        : deye.value.warning ? [deye.value.warning] : []),
     ],
   }
 }
@@ -91,11 +99,11 @@ const validVoltage = (n: number | undefined): n is number =>
   n !== undefined && Number.isFinite(n) && n > 0
 
 export function formatSolarReport(report: SolarReport): string[] {
-  const { tuya, growatt, growattCachedAt } = report
-  // Prefer the live external MPPT bus voltage, especially with cached Growatt data.
+  const { tuya, deye, deyeCachedAt } = report
+  // Prefer the live external MPPT bus voltage, especially with cached Deye data.
   const voltage = validVoltage(tuya?.totals.bat_voltage)
     ? tuya.totals.bat_voltage
-    : validVoltage(growatt?.batteryVoltage) ? growatt.batteryVoltage : undefined
+    : validVoltage(deye?.batteryVoltage) ? deye.batteryVoltage : undefined
   const soc = voltage !== undefined ? Math.floor(getSOC(voltage)) : undefined
   const batteryIcon = soc === undefined || soc < 0 ? '❌' : soc < 25 ? '🪫' : '🔋'
 
@@ -105,27 +113,28 @@ export function formatSolarReport(report: SolarReport): string[] {
       value !== undefined && Number.isFinite(value))
     return known.length ? known.reduce((sum, value) => sum + value, 0) : undefined
   }
-  const growattCurrent = growatt && voltage !== undefined
-    ? growatt.pvPower / voltage
+  const deyeCurrent = deye && voltage !== undefined
+    ? deye.pvPower / voltage
     : undefined
-  const current = sumKnown(tuya?.totals.bat_current, growattCurrent)
-  const power = sumKnown(tuya?.totals.power, growatt?.pvPower)
-  const total = sumKnown(tuya?.totals.electric_total, growatt?.pvTotal)
+  const current = sumKnown(tuya?.totals.bat_current, deyeCurrent)
+  const power = sumKnown(tuya?.totals.power, deye?.pvPower)
+  const total = sumKnown(tuya?.totals.electric_total, deye?.pvTotal)
   const now = Date.now()
-  const measuredAt = growatt ? parseGrowattTime(growatt.time) : undefined
+  const parsedAt = deye ? Date.parse(deye.time) : NaN
+  const measuredAt = Number.isFinite(parsedAt) ? parsedAt : undefined
   const measurementAge = measuredAt !== undefined ? now - measuredAt : undefined
   const measurementIsKnown = measurementAge !== undefined && measurementAge >= 0
-  const growattToday = measurementIsKnown && measuredAt !== undefined &&
-    kyivDay(new Date(measuredAt)) === kyivDay(new Date(now))
-    ? growatt?.pvToday : undefined
+  const deyeToday = measurementIsKnown && measuredAt !== undefined &&
+    stationDay(new Date(measuredAt)) === stationDay(new Date(now))
+    ? deye?.pvToday : undefined
   const mpptToday = tuya?.totals.electric_total_diff
   const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
-  const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), growattToday)
+  const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), deyeToday)
 
   const powers = tuya ? tuya.devicesStats.map((device) => fmt(device.power)) : ['—']
   const daily = tuya ? mpptDaily.map(fmt) : ['—']
-  powers.push(fmt(growatt?.pvPower))
-  daily.push(fmt(growattToday))
+  powers.push(fmt(deye?.pvPower))
+  daily.push(fmt(deyeToday))
 
   const complete = (...values: (number | undefined)[]): boolean =>
     values.every((value) => value !== undefined && Number.isFinite(value))
@@ -133,25 +142,25 @@ export function formatSolarReport(report: SolarReport): string[] {
     fmt(value) + ' ' + unit + (value !== undefined && !isComplete ? ' (partial)' : '')
 
   const lines = [
-    '⚡ Current: ' + display(current, 'A', complete(tuya?.totals.bat_current, growattCurrent)),
+    '⚡ Current: ' + display(current, 'A', complete(tuya?.totals.bat_current, deyeCurrent)),
     batteryIcon + ' Voltage: ' + fmt(voltage) + ' V (' + (soc === undefined || soc < 0 ? '—' : soc) + '%)',
-    '🔌 Power: ' + display(power, 'W', complete(tuya?.totals.power, growatt?.pvPower)),
+    '🔌 Power: ' + display(power, 'W', complete(tuya?.totals.power, deye?.pvPower)),
     '🔢 (' + powers.join(' + ') + ')',
-    '📈 Total: ' + display(total, 'kWh', complete(tuya?.totals.electric_total, growatt?.pvTotal)),
-    '📊 Today: ' + display(today, 'kWh', complete(mpptToday, growattToday)),
+    '📈 Total: ' + display(total, 'kWh', complete(tuya?.totals.electric_total, deye?.pvTotal)),
+    '📊 Today: ' + display(today, 'kWh', complete(mpptToday, deyeToday)),
     '🔢 (' + daily.join(' + ') + ')',
   ]
-  if (growatt) {
-    const cached = growattCachedAt !== undefined ? ' (cached)' : ''
+  if (deye) {
+    const cached = deyeCachedAt !== undefined ? ' (cached)' : ''
     if (!measurementIsKnown || measurementAge === undefined) {
-      lines.push('⚠️ Growatt measurement time unknown' + cached)
+      lines.push('⚠️ Deye measurement time unknown' + cached)
     } else {
       const seconds = Math.floor(measurementAge / 1000)
       const stale = measurementAge >= CACHE_WINDOW_MS ? ', stale' : ''
-      const status = growattCachedAt !== undefined
+      const status = deyeCachedAt !== undefined
         ? ' (cached' + stale + ')'
         : stale ? ' (stale)' : ''
-      lines.push('🕒 Growatt data: ' + seconds + ' s old' + status)
+      lines.push('🕒 Deye data: ' + seconds + ' s old' + status)
     }
   }
   if (report.errors.length) lines.push('⚠️ ' + report.errors.join('; '))

@@ -25,6 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
 
   deploy:
     needs: typecheck
@@ -63,12 +64,17 @@ jobs:
           TUYA_DEVICE_ID: ${{ secrets.TUYA_DEVICE_ID }}
           TUYA_GRID_SENSOR_DEVICE_ID: ${{ secrets.TUYA_GRID_SENSOR_DEVICE_ID }}
           TUYA_ENDPOINT: ${{ secrets.TUYA_ENDPOINT }}
-          GROWATT_API_TOKEN: ${{ secrets.GROWATT_API_TOKEN }}
-          GROWATT_DEVICE_SN: ${{ secrets.GROWATT_DEVICE_SN }}
+          DEYE_APP_ID: ${{ secrets.DEYE_APP_ID }}
+          DEYE_APP_SECRET: ${{ secrets.DEYE_APP_SECRET }}
+          DEYE_EMAIL: ${{ secrets.DEYE_EMAIL }}
+          DEYE_PASSWORD: ${{ secrets.DEYE_PASSWORD }}
+          DEYE_DEVICE_SN: ${{ secrets.DEYE_DEVICE_SN }}
+          # Optional, not a secret: a variable of the `dev` environment.
+          DEYE_STATION_TIME_ZONE: ${{ vars.DEYE_STATION_TIME_ZONE }}
         shell: bash
         run: |
           set -euo pipefail
-          for name in SERVERLESS_ACCESS_KEY TELEGRAM_TOKEN TELEGRAM_CHAT_ID LAT LON SOUTH_ONLY TUYA_ACCESS_ID TUYA_ACCESS_SECRET TUYA_DEVICE_ID TUYA_GRID_SENSOR_DEVICE_ID TUYA_ENDPOINT GROWATT_API_TOKEN GROWATT_DEVICE_SN; do
+          for name in SERVERLESS_ACCESS_KEY TELEGRAM_TOKEN TELEGRAM_CHAT_ID LAT LON SOUTH_ONLY TUYA_ACCESS_ID TUYA_ACCESS_SECRET TUYA_DEVICE_ID TUYA_GRID_SENSOR_DEVICE_ID TUYA_ENDPOINT DEYE_APP_ID DEYE_APP_SECRET DEYE_EMAIL DEYE_PASSWORD DEYE_DEVICE_SN; do
             if [[ -z "${!name}" ]]; then
               echo "::error::Missing deployment secret: $name"
               exit 1

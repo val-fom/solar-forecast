@@ -12,22 +12,27 @@ const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   },
 })
 
+export type DynamoCallOptions = { abortSignal?: AbortSignal }
+
 export async function putItem(
   tableName: string,
   item: Record<string, unknown>,
+  options?: DynamoCallOptions,
 ): Promise<void> {
   await documentClient.send(
     new PutCommand({
       TableName: tableName,
       Item: item,
     }),
+    options,
   )
 }
 
 export async function queryItems<T = Record<string, unknown>>(
   input: QueryCommandInput,
+  options?: DynamoCallOptions,
 ): Promise<T[]> {
-  const result = await documentClient.send(new QueryCommand(input))
+  const result = await documentClient.send(new QueryCommand(input), options)
   return (result.Items ?? []) as T[]
 }
 
