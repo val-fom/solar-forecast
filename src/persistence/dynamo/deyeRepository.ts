@@ -4,7 +4,7 @@ import { putItem, queryItems } from './dynamoClient'
 import type { DeyeStats, DeyeToken } from '../../integrations/deye'
 
 const statsKey = (deviceSn: string): string => `deyeStats#${deviceSn}`
-const tokenKey = (appId: string): string => `deyeToken#${appId}`
+const tokenKey = (scope: string): string => `deyeToken#${scope}`
 
 export type DeyeStatsRecord = {
   type: string
@@ -43,16 +43,16 @@ export function fetchLatestDeyeStats(deviceSn: string): Promise<DeyeStatsRecord 
 type DeyeTokenRecord = { payload: DeyeToken }
 
 // Tokens live ~60 days, so a new row is written only a few times a year.
-export async function saveDeyeToken(token: DeyeToken, appId: string): Promise<void> {
+export async function saveDeyeToken(token: DeyeToken, scope: string): Promise<void> {
   await putItem(config.DEVICE_STATS_TABLE_NAME, {
     id: randomUUID(),
-    type: tokenKey(appId),
+    type: tokenKey(scope),
     timestamp: new Date().toISOString(),
     payload: token,
   })
 }
 
-export async function fetchLatestDeyeToken(appId: string): Promise<DeyeToken | null> {
-  const record = await latestByType<DeyeTokenRecord>(tokenKey(appId))
+export async function fetchLatestDeyeToken(scope: string): Promise<DeyeToken | null> {
+  const record = await latestByType<DeyeTokenRecord>(tokenKey(scope))
   return record?.payload ?? null
 }

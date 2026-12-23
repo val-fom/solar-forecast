@@ -10,6 +10,10 @@ custom:
 provider:
   name: aws
   runtime: nodejs20.x
+  # The default (6 s) is shorter than a slow Deye login + telemetry call, which
+  # would kill the function before it could send even the cached report.
+  # Stays under the 29 s API Gateway limit of the manual-run endpoint.
+  timeout: 28
   region: eu-central-1
   # Reuse the provisioned bucket without requiring s3:CreateBucket in CI.
   deploymentBucket:
@@ -42,6 +46,8 @@ provider:
     DEYE_EMAIL: ${env:DEYE_EMAIL}
     DEYE_PASSWORD: ${env:DEYE_PASSWORD}
     DEYE_DEVICE_SN: ${env:DEYE_DEVICE_SN}
+    # Optional; the station's time zone from the Deye app (default Europe/Kyiv).
+    DEYE_STATION_TIME_ZONE: ${env:DEYE_STATION_TIME_ZONE, ''}
 
 functions:
   morning:

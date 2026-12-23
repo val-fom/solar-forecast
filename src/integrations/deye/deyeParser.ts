@@ -118,18 +118,11 @@ export function parseDeyeLatest(payload: unknown, deviceSn: string): DeyeStats {
   const pv2Power = optionalNumber(values, 'DCPowerPV2')
   const pv3Power = optionalNumber(values, 'DCPowerPV3')
   const pv4Power = optionalNumber(values, 'DCPowerPV4')
-  const stringPowers = [pv1Power, pv2Power, pv3Power, pv4Power].filter(
-    (value): value is number => value !== undefined,
-  )
-  // Prefer the inverter's own total; fall back to the sum of known strings.
-  const totalDcInput = optionalNumber(values, 'TotalDCInputPower')
-  const pvPower = totalDcInput ??
-    (stringPowers.length ? stringPowers.reduce((sum, value) => sum + value, 0) : undefined)
-  if (pvPower === undefined) throw new Error('Missing Deye field: TotalDCInputPower')
-
   return {
     time: new Date(collectionTime * 1000).toISOString(),
-    pvPower,
+    // Only the inverter's own total: summing individual strings could
+    // silently understate power when one string reading is missing.
+    pvPower: requiredNumber(values, 'TotalDCInputPower'),
     pv1Power,
     pv2Power,
     pv3Power,

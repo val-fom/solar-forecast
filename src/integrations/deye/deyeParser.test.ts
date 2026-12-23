@@ -62,12 +62,14 @@ test('parses a real device/latest response', () => {
   assert.equal(stats.acTemperature, 41)
 })
 
-test('falls back to the sum of PV strings when the total is missing', () => {
-  const stats = parseDeyeLatest(
-    latestPayload({ TotalDCInputPower: null, DCPowerPV1: '1250', DCPowerPV2: '10' }),
-    SN,
+test('requires the inverter total instead of summing partial strings', () => {
+  assert.throws(
+    () => parseDeyeLatest(
+      latestPayload({ TotalDCInputPower: null, DCPowerPV1: '1250', DCPowerPV2: '10' }),
+      SN,
+    ),
+    { message: 'Missing Deye field: TotalDCInputPower' },
   )
-  assert.equal(stats.pvPower, 1260)
 })
 
 test('reports a missing required field by name', () => {
@@ -99,6 +101,18 @@ test('accepts only https deyecloud.com base URLs', async () => {
   ]) {
     assert.throws(() => assertTrustedBaseUrl(bad), /Deye base URL/, bad)
   }
+})
+
+test('token cache key depends on origin, app and account only', async () => {
+  const { tokenScope } = await import('./tokenScope.ts')
+  const base = 'https://eu1-developer.deyecloud.com/v1.0'
+  const key = tokenScope(base, 'app1', 'me@example.com', 'secret')
+  assert.match(key, /^[0-9a-f]{32}$/)
+  assert.equal(key, tokenScope(base, 'app1', ' Me@Example.com ', 'secret'))
+  assert.notEqual(key, tokenScope(base, 'app1', 'other@example.com', 'secret'))
+  assert.notEqual(key, tokenScope(base, 'app2', 'me@example.com', 'secret'))
+  assert.notEqual(key, tokenScope('https://us1-developer.deyecloud.com/v1.0', 'app1', 'me@example.com', 'secret'))
+  assert.ok(!key.includes('example'))
 })
 
 test('rejects a response for another device', () => {

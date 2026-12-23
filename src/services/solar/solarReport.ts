@@ -2,7 +2,7 @@ import { getDevicesStats } from '../device-stats/deviceStatsService'
 import { getDeyeStats, type DeyeStats } from '../../integrations/deye'
 import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
-import { kyivDay } from './growattTime'
+import { stationDay } from './stationDay'
 import { fetchLatestDeyeStats, saveDeyeStats } from '../../persistence/dynamo/deyeRepository'
 
 export type SolarReport = {
@@ -119,7 +119,7 @@ export function formatSolarReport(report: SolarReport): string[] {
   const measurementAge = measuredAt !== undefined ? now - measuredAt : undefined
   const measurementIsKnown = measurementAge !== undefined && measurementAge >= 0
   const deyeToday = measurementIsKnown && measuredAt !== undefined &&
-    kyivDay(new Date(measuredAt)) === kyivDay(new Date(now))
+    stationDay(new Date(measuredAt)) === stationDay(new Date(now))
     ? deye?.pvToday : undefined
   const mpptToday = tuya?.totals.electric_total_diff
   const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []

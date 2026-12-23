@@ -197,7 +197,12 @@ Deye environment variables:
 - `DEYE_EMAIL`, `DEYE_PASSWORD`: the DeyeCloud account that owns the station.
   The password is only sent to Deye as a lowercase SHA-256 digest.
 - `DEYE_DEVICE_SN`: serial number of the **inverter** (device type
-  `INVERTER`, not the `COLLECTOR` logger). `scripts/deye-probe.mjs` prints it.
+  `INVERTER`), not the `COLLECTOR` data logger. It is shown on the device
+  page in the Deye Cloud app and in `POST /v1.0/station/listWithDevice`.
+- `DEYE_STATION_TIME_ZONE` (optional): IANA zone of the station as set in the
+  Deye app; defaults to `Europe/Kyiv`. Deye's daily counters reset at midnight
+  in that zone, so set the station's time zone to Kyiv in the app (or put its
+  zone here) to keep "Today" aligned.
 - `DEYE_BASE_URL` (optional): defaults to the EU data center,
   `https://eu1-developer.deyecloud.com/v1.0`.
 
@@ -208,21 +213,22 @@ Never commit these values. Data is read with
 
 `POST /v1.0/account/token?appId=…` returns an access token valid for about
 60 days (`expiresIn` is in seconds). Repeated logins do not invalidate earlier
-tokens. The token is cached in the existing DynamoDB table under the
-`deyeToken#<appId>` partition and renewed a week before it expires. If the API
+tokens. The token is cached in the existing DynamoDB table under an opaque
+`deyeToken#<key>` partition (an HMAC of the API origin, app ID and account,
+so changing any of them never reuses another account's token) and renewed a
+week before it expires. If the API
 answers with an auth error (codes 2101017, 2101019, 2101025 or HTTP 401, for
 example after a password reset) the client logs in again once and retries.
 Rate-limit codes (1001001, 2101002, 2101010, 2101045) are reported in Telegram
 and the last cached sample is shown instead.
 
-### Probe script
+### Timeouts and redirects
 
-`scripts/deye-probe.mjs` logs in and prints the station, the inverter's
-measure points and the current values, without changing anything:
-
-```bash
-DEYE_APP_ID=… DEYE_APP_SECRET=… DEYE_EMAIL=… DEYE_PASSWORD=… node scripts/deye-probe.mjs
-```
+Every Deye request (including reading its body) is limited to 8 s and the
+whole Deye step to 15 s, inside the 28 s Lambda timeout set in
+`serverless.yml`, so a slow Deye cloud still lets `/solar` send the cached
+report. Redirects are refused, so the login body is never sent to another
+host, and the base URL must be an https `deyecloud.com` address.
 
 Keep `TUYA_DEVICE_ID` aligned with the MPPT controllers included in the report.
 The compact `/solar` output lists each controller in configuration order
