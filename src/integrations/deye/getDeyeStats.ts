@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { fetchLatestDeyeToken, saveDeyeToken } from '../../persistence/dynamo/deyeRepository'
 import { tokenScope } from './tokenScope'
 import {
+  assertDeyeSuccess,
   DeyeApiError,
   parseDeyeLatest,
   parseDeyeToken,
@@ -115,8 +116,9 @@ async function getAccessToken(
   return { accessToken: fresh.accessToken, fresh }
 }
 
-// Cached only after telemetry accepted it, so a rejected token is never stored
-// and the cache write does not eat into the telemetry time budget.
+// Cached once Deye has accepted the token (successful response), before the
+// sample is validated: an unusable sample or a rate limit must not force a new
+// login next time, while a token Deye rejected is never stored.
 async function cacheToken(config: DeyeConfig, token: AccessToken): Promise<void> {
   if (!token.fresh) return
   try {
@@ -130,15 +132,23 @@ async function cacheToken(config: DeyeConfig, token: AccessToken): Promise<void>
 async function fetchLatest(
   config: DeyeConfig,
   deadline: AbortSignal,
-  accessToken: string,
+  token: AccessToken,
 ): Promise<DeyeStats> {
   const payload = await deyePost(
     config,
     deadline,
     '/device/latest',
     { deviceList: [config.deviceSn], deviceType: 'INVERTER' },
-    accessToken,
+    token.accessToken,
   )
+  try {
+    assertDeyeSuccess(payload)
+  } catch (error) {
+    // Rate limits and other non-auth failures say nothing against the token.
+    if (!(error instanceof DeyeApiError && error.isAuthError)) await cacheToken(config, token)
+    throw error
+  }
+  await cacheToken(config, token)
   return parseDeyeLatest(payload, config.deviceSn)
 }
 
@@ -147,17 +157,13 @@ export async function getDeyeStats(): Promise<DeyeStats> {
   const deadline = AbortSignal.timeout(TOTAL_TIMEOUT_MS)
   const token = await getAccessToken(config, deadline, false)
   try {
-    const stats = await fetchLatest(config, deadline, token.accessToken)
-    await cacheToken(config, token)
-    return stats
+    return await fetchLatest(config, deadline, token)
   } catch (error) {
     // A revoked or expired token (e.g. after a password reset) is fixed by
     // logging in again once; anything else is reported to the caller.
     if (error instanceof DeyeApiError && error.isAuthError) {
       const renewed = await getAccessToken(config, deadline, true)
-      const stats = await fetchLatest(config, deadline, renewed.accessToken)
-      await cacheToken(config, renewed)
-      return stats
+      return await fetchLatest(config, deadline, renewed)
     }
     throw error
   }
