@@ -91,31 +91,40 @@ async function requestNewToken(config: DeyeConfig, deadline: AbortSignal): Promi
     '/account/token?appId=' + encodeURIComponent(config.appId),
     { appSecret: config.appSecret, email: config.email, password },
   )
-  const token = parseDeyeToken(payload)
-  try {
-    await saveDeyeToken(token, config.scope)
-  } catch (error) {
-    // A cache write failure only costs an extra login next time.
-    console.error('Deye token persistence failed:', error)
-  }
-  return token
+  return parseDeyeToken(payload)
 }
+
+// `fresh` is set only for a token that was just issued and is not cached yet.
+type AccessToken = { accessToken: string; fresh?: DeyeToken }
 
 async function getAccessToken(
   config: DeyeConfig,
   deadline: AbortSignal,
   forceRenew: boolean,
-): Promise<string> {
+): Promise<AccessToken> {
   if (!forceRenew) {
     const cached = await fetchLatestDeyeToken(config.scope).catch((error) => {
       console.error('Deye token cache lookup failed:', error)
       return null
     })
     if (cached && Date.parse(cached.expiresAt) - Date.now() > TOKEN_RENEW_MARGIN_MS) {
-      return cached.accessToken
+      return { accessToken: cached.accessToken }
     }
   }
-  return (await requestNewToken(config, deadline)).accessToken
+  const fresh = await requestNewToken(config, deadline)
+  return { accessToken: fresh.accessToken, fresh }
+}
+
+// Cached only after telemetry accepted it, so a rejected token is never stored
+// and the cache write does not eat into the telemetry time budget.
+async function cacheToken(config: DeyeConfig, token: AccessToken): Promise<void> {
+  if (!token.fresh) return
+  try {
+    await saveDeyeToken(token.fresh, config.scope)
+  } catch (error) {
+    // A cache write failure only costs an extra login next time.
+    console.error('Deye token persistence failed:', error)
+  }
 }
 
 async function fetchLatest(
@@ -136,14 +145,19 @@ async function fetchLatest(
 export async function getDeyeStats(): Promise<DeyeStats> {
   const config = readConfig()
   const deadline = AbortSignal.timeout(TOTAL_TIMEOUT_MS)
-  const accessToken = await getAccessToken(config, deadline, false)
+  const token = await getAccessToken(config, deadline, false)
   try {
-    return await fetchLatest(config, deadline, accessToken)
+    const stats = await fetchLatest(config, deadline, token.accessToken)
+    await cacheToken(config, token)
+    return stats
   } catch (error) {
     // A revoked or expired token (e.g. after a password reset) is fixed by
     // logging in again once; anything else is reported to the caller.
     if (error instanceof DeyeApiError && error.isAuthError) {
-      return fetchLatest(config, deadline, await getAccessToken(config, deadline, true))
+      const renewed = await getAccessToken(config, deadline, true)
+      const stats = await fetchLatest(config, deadline, renewed.accessToken)
+      await cacheToken(config, renewed)
+      return stats
     }
     throw error
   }
