@@ -16,7 +16,11 @@ export type SolarReport = {
   errors: string[]
 }
 
-const CACHE_WINDOW_MS = 5 * 60 * 1000
+// A stored sample younger than this is reused instead of calling Deye again
+// (protects the API from repeated /solar presses).
+const CACHE_WINDOW_MS = 60 * 1000
+// A measurement older than this is labelled "stale" in the report.
+const STALE_AFTER_MS = 5 * 60 * 1000
 
 // Expose only known, non-sensitive diagnostic messages to Telegram.
 function deyeErrorMessage(error: unknown): string {
@@ -210,7 +214,7 @@ export function formatSolarReport(report: SolarReport): string[] {
       lines.push('⚠️ Deye measurement time unknown' + cached)
     } else {
       const seconds = Math.floor(measurementAge / 1000)
-      const stale = measurementAge >= CACHE_WINDOW_MS ? ', stale' : ''
+      const stale = measurementAge >= STALE_AFTER_MS ? ', stale' : ''
       const status =
         deyeCachedAt !== undefined
           ? ' (cached' + stale + ')'
