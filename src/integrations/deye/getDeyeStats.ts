@@ -1,5 +1,8 @@
 import { createHash } from 'crypto'
-import { fetchLatestDeyeToken, saveDeyeToken } from '../../persistence/dynamo/deyeRepository'
+import {
+  fetchLatestDeyeToken,
+  saveDeyeToken,
+} from '../../persistence/dynamo/deyeRepository'
 import { tokenScope } from './tokenScope'
 import {
   assertDeyeSuccess,
@@ -41,7 +44,12 @@ function readConfig(): DeyeConfig {
     throw new Error('Deye credentials are not configured')
   }
   return {
-    appId, appSecret, email, password, deviceSn, baseUrl: BASE_URL,
+    appId,
+    appSecret,
+    email,
+    password,
+    deviceSn,
+    baseUrl: BASE_URL,
     scope: tokenScope(BASE_URL, appId, email, appSecret),
   }
 }
@@ -54,7 +62,10 @@ async function deyePost(
   accessToken?: string,
 ): Promise<unknown> {
   // One signal bounds both the request and reading the response body.
-  const signal = AbortSignal.any([deadline, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+  const signal = AbortSignal.any([
+    deadline,
+    AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  ])
   try {
     const response = await fetch(config.baseUrl + path, {
       method: 'POST',
@@ -83,7 +94,10 @@ async function deyePost(
   }
 }
 
-async function requestNewToken(config: DeyeConfig, deadline: AbortSignal): Promise<DeyeToken> {
+async function requestNewToken(
+  config: DeyeConfig,
+  deadline: AbortSignal,
+): Promise<DeyeToken> {
   // The documented login sends a lowercase SHA-256 digest of the password.
   const password = createHash('sha256').update(config.password).digest('hex')
   const payload = await deyePost(
@@ -108,7 +122,10 @@ async function getAccessToken(
       console.error('Deye token cache lookup failed:', error)
       return null
     })
-    if (cached && Date.parse(cached.expiresAt) - Date.now() > TOKEN_RENEW_MARGIN_MS) {
+    if (
+      cached &&
+      Date.parse(cached.expiresAt) - Date.now() > TOKEN_RENEW_MARGIN_MS
+    ) {
       return { accessToken: cached.accessToken }
     }
   }
@@ -119,7 +136,10 @@ async function getAccessToken(
 // Cached once Deye has accepted the token (successful response), before the
 // sample is validated: an unusable sample or a rate limit must not force a new
 // login next time, while a token Deye rejected is never stored.
-async function cacheToken(config: DeyeConfig, token: AccessToken): Promise<void> {
+async function cacheToken(
+  config: DeyeConfig,
+  token: AccessToken,
+): Promise<void> {
   if (!token.fresh) return
   try {
     await saveDeyeToken(token.fresh, config.scope)
@@ -145,7 +165,8 @@ async function fetchLatest(
     assertDeyeSuccess(payload)
   } catch (error) {
     // Rate limits and other non-auth failures say nothing against the token.
-    if (!(error instanceof DeyeApiError && error.isAuthError)) await cacheToken(config, token)
+    if (!(error instanceof DeyeApiError && error.isAuthError))
+      await cacheToken(config, token)
     throw error
   }
   await cacheToken(config, token)

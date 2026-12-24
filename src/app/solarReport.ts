@@ -1,5 +1,8 @@
 import { sendResult } from '../integrations/telegram'
-import { getSolarReport, formatSolarReport } from '../services/solar/solarReport'
+import {
+  getSolarReport,
+  formatSolarReport,
+} from '../services/solar/solarReport'
 
 export async function sendSolarReport(): Promise<void> {
   try {
