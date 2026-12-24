@@ -122,7 +122,7 @@ export function formatSolarReport(report: SolarReport): string[] {
   // Lifetime energy of retired hardware (Growatt, an old MPPT) is added only
   // when something live is known, so an outage still shows an em dash.
   const liveTotal = sumKnown(tuya?.totals.electric_total, deye?.pvTotal)
-  const total = liveTotal === undefined ? undefined : liveTotal + legacyPvTotalKwh()
+  const total = liveTotal === undefined ? undefined : liveTotal + legacyPvTotalKwh(process.env.LEGACY_PV_TOTAL_KWH)
   const now = Date.now()
   const parsedAt = deye ? Date.parse(deye.time) : NaN
   const measuredAt = Number.isFinite(parsedAt) ? parsedAt : undefined

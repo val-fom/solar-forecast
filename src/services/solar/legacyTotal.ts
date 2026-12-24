@@ -9,7 +9,9 @@
 // Both counters stopped growing, so the constant never needs updating unless
 // more equipment is retired. It must be applied together with removing that
 // MPPT from `TUYA_DEVICE_ID`; otherwise its energy is counted twice.
-export function legacyPvTotalKwh(raw: string | undefined = process.env.LEGACY_PV_TOTAL_KWH): number {
+// The raw value is passed in explicitly (no default), so callers and tests do
+// not depend on the process environment.
+export function legacyPvTotalKwh(raw: string | undefined): number {
   const text = raw?.trim()
   if (!text) return 0
   const value = Number(text)
