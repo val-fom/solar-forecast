@@ -304,7 +304,7 @@ charging current or a sum of PV string currents. Battery voltage prefers
 the live Tuya reading, falling back to Deye; the displayed SOC is the
 same voltage-derived estimate used by /mppt_totals.
 
-Deye samples are reused from DynamoDB for five minutes after retrieval
+Deye samples are reused from DynamoDB for one minute after retrieval
 to avoid unnecessary API calls. On API failure, the
 latest successfully parsed sample for the configured inverter is used even
 if older than one hour. Cloud telemetry may itself be delayed. Cache hits do not create duplicate samples.
