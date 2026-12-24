@@ -37,13 +37,17 @@ export async function queryItems<T = Record<string, unknown>>(
 }
 
 // A filtered query can have empty pages even when more matches exist.
-export async function queryFirstItem<T>(input: QueryCommandInput): Promise<T | null> {
+export async function queryFirstItem<T>(
+  input: QueryCommandInput,
+): Promise<T | null> {
   let cursor = input.ExclusiveStartKey
   do {
-    const page = await documentClient.send(new QueryCommand({
-      ...input,
-      ExclusiveStartKey: cursor,
-    }))
+    const page = await documentClient.send(
+      new QueryCommand({
+        ...input,
+        ExclusiveStartKey: cursor,
+      }),
+    )
     if (page.Items?.length) return page.Items[0] as T
     cursor = page.LastEvaluatedKey
   } while (cursor && Object.keys(cursor).length > 0)

@@ -4,7 +4,10 @@ import type { DevicesStatsResult } from '../device-stats/deviceStats.types'
 import { getSOC } from '../device-stats/getSOC'
 import { stationDay } from './stationDay'
 import { legacyPvTotalKwh } from './legacyTotal'
-import { fetchLatestDeyeStats, saveDeyeStats } from '../../persistence/dynamo/deyeRepository'
+import {
+  fetchLatestDeyeStats,
+  saveDeyeStats,
+} from '../../persistence/dynamo/deyeRepository'
 
 export type SolarReport = {
   tuya?: DevicesStatsResult
@@ -20,14 +23,18 @@ function deyeErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : ''
   if (/^Deye API HTTP status \d{3}$/.test(message)) return message
   if (/^Deye API returned code \d+$/.test(message)) return message
-  if (/^(Missing|Invalid) Deye field: [A-Za-z0-9_ -]+$/.test(message)) return message
-  if ([
-    'Deye credentials are not configured',
-    'Unexpected Deye API response shape',
-    'Deye API did not return device data',
-    'Deye API did not return the configured device',
-    'Deye API did not return an access token',
-  ].includes(message)) return message
+  if (/^(Missing|Invalid) Deye field: [A-Za-z0-9_ -]+$/.test(message))
+    return message
+  if (
+    [
+      'Deye credentials are not configured',
+      'Unexpected Deye API response shape',
+      'Deye API did not return device data',
+      'Deye API did not return the configured device',
+      'Deye API did not return an access token',
+    ].includes(message)
+  )
+    return message
   if (/aborted after \d+ms$/.test(message)) return 'Deye request timed out'
   if (error instanceof SyntaxError) return 'Deye invalid JSON response'
   return 'Deye request failed (see CloudWatch)'
@@ -61,9 +68,17 @@ async function getDeyeForReport(): Promise<{
   try {
     stats = await getDeyeStats()
   } catch (error) {
-    console.error('Deye request failed:', deyeErrorMessage(error), describeError(error))
+    console.error(
+      'Deye request failed:',
+      deyeErrorMessage(error),
+      describeError(error),
+    )
     if (cached && Date.now() >= Date.parse(cached.timestamp)) {
-      return { stats: cached.payload, cachedAt: cached.timestamp, warning: deyeErrorMessage(error) }
+      return {
+        stats: cached.payload,
+        cachedAt: cached.timestamp,
+        warning: deyeErrorMessage(error),
+      }
     }
     throw error
   }
@@ -89,7 +104,9 @@ export async function getSolarReport(): Promise<SolarReport> {
       ...(tuya.status === 'rejected' ? ['Tuya MPPT unavailable'] : []),
       ...(deye.status === 'rejected'
         ? [deyeErrorMessage(deye.reason)]
-        : deye.value.warning ? [deye.value.warning] : []),
+        : deye.value.warning
+          ? [deye.value.warning]
+          : []),
     ],
   }
 }
@@ -104,53 +121,86 @@ export function formatSolarReport(report: SolarReport): string[] {
   // Prefer the live external MPPT bus voltage, especially with cached Deye data.
   const voltage = validVoltage(tuya?.totals.bat_voltage)
     ? tuya.totals.bat_voltage
-    : validVoltage(deye?.batteryVoltage) ? deye.batteryVoltage : undefined
+    : validVoltage(deye?.batteryVoltage)
+      ? deye.batteryVoltage
+      : undefined
   const soc = voltage !== undefined ? Math.floor(getSOC(voltage)) : undefined
-  const batteryIcon = soc === undefined || soc < 0 ? '❌' : soc < 25 ? '🪫' : '🔋'
+  const batteryIcon =
+    soc === undefined || soc < 0 ? '❌' : soc < 25 ? '🪫' : '🔋'
 
   // Use the known contributions, without silently presenting partial totals as complete.
   const sumKnown = (...values: (number | undefined)[]): number | undefined => {
-    const known = values.filter((value): value is number =>
-      value !== undefined && Number.isFinite(value))
-    return known.length ? known.reduce((sum, value) => sum + value, 0) : undefined
+    const known = values.filter(
+      (value): value is number => value !== undefined && Number.isFinite(value),
+    )
+    return known.length
+      ? known.reduce((sum, value) => sum + value, 0)
+      : undefined
   }
-  const deyeCurrent = deye && voltage !== undefined
-    ? deye.pvPower / voltage
-    : undefined
+  const deyeCurrent =
+    deye && voltage !== undefined ? deye.pvPower / voltage : undefined
   const current = sumKnown(tuya?.totals.bat_current, deyeCurrent)
   const power = sumKnown(tuya?.totals.power, deye?.pvPower)
   // Lifetime energy of retired hardware (Growatt, an old MPPT) is added only
   // when something live is known, so an outage still shows an em dash.
   const liveTotal = sumKnown(tuya?.totals.electric_total, deye?.pvTotal)
-  const total = liveTotal === undefined ? undefined : liveTotal + legacyPvTotalKwh(process.env.LEGACY_PV_TOTAL_KWH)
+  const total =
+    liveTotal === undefined
+      ? undefined
+      : liveTotal + legacyPvTotalKwh(process.env.LEGACY_PV_TOTAL_KWH)
   const now = Date.now()
   const parsedAt = deye ? Date.parse(deye.time) : NaN
   const measuredAt = Number.isFinite(parsedAt) ? parsedAt : undefined
   const measurementAge = measuredAt !== undefined ? now - measuredAt : undefined
   const measurementIsKnown = measurementAge !== undefined && measurementAge >= 0
-  const deyeToday = measurementIsKnown && measuredAt !== undefined &&
+  const deyeToday =
+    measurementIsKnown &&
+    measuredAt !== undefined &&
     stationDay(new Date(measuredAt)) === stationDay(new Date(now))
-    ? deye?.pvToday : undefined
+      ? deye?.pvToday
+      : undefined
   const mpptToday = tuya?.totals.electric_total_diff
-  const mpptDaily = tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
+  const mpptDaily =
+    tuya?.devicesStats.map((device) => device.electric_total_diff) ?? []
   const today = sumKnown(mpptToday ?? sumKnown(...mpptDaily), deyeToday)
 
-  const powers = tuya ? tuya.devicesStats.map((device) => fmt(device.power)) : ['—']
+  const powers = tuya
+    ? tuya.devicesStats.map((device) => fmt(device.power))
+    : ['—']
   const daily = tuya ? mpptDaily.map(fmt) : ['—']
   powers.push(fmt(deye?.pvPower))
   daily.push(fmt(deyeToday))
 
   const complete = (...values: (number | undefined)[]): boolean =>
     values.every((value) => value !== undefined && Number.isFinite(value))
-  const display = (value: number | undefined, unit: string, isComplete: boolean): string =>
-    fmt(value) + ' ' + unit + (value !== undefined && !isComplete ? ' (partial)' : '')
+  const display = (
+    value: number | undefined,
+    unit: string,
+    isComplete: boolean,
+  ): string =>
+    fmt(value) +
+    ' ' +
+    unit +
+    (value !== undefined && !isComplete ? ' (partial)' : '')
 
   const lines = [
-    '⚡ Current: ' + display(current, 'A', complete(tuya?.totals.bat_current, deyeCurrent)),
-    batteryIcon + ' Voltage: ' + fmt(voltage) + ' V (' + (soc === undefined || soc < 0 ? '—' : soc) + '%)',
-    '🔌 Power: ' + display(power, 'W', complete(tuya?.totals.power, deye?.pvPower)),
+    '⚡ Current: ' +
+      display(current, 'A', complete(tuya?.totals.bat_current, deyeCurrent)),
+    batteryIcon +
+      ' Voltage: ' +
+      fmt(voltage) +
+      ' V (' +
+      (soc === undefined || soc < 0 ? '—' : soc) +
+      '%)',
+    '🔌 Power: ' +
+      display(power, 'W', complete(tuya?.totals.power, deye?.pvPower)),
     '🔢 (' + powers.join(' + ') + ')',
-    '📈 Total: ' + display(total, 'kWh', complete(tuya?.totals.electric_total, deye?.pvTotal)),
+    '📈 Total: ' +
+      display(
+        total,
+        'kWh',
+        complete(tuya?.totals.electric_total, deye?.pvTotal),
+      ),
     '📊 Today: ' + display(today, 'kWh', complete(mpptToday, deyeToday)),
     '🔢 (' + daily.join(' + ') + ')',
   ]
@@ -161,9 +211,12 @@ export function formatSolarReport(report: SolarReport): string[] {
     } else {
       const seconds = Math.floor(measurementAge / 1000)
       const stale = measurementAge >= CACHE_WINDOW_MS ? ', stale' : ''
-      const status = deyeCachedAt !== undefined
-        ? ' (cached' + stale + ')'
-        : stale ? ' (stale)' : ''
+      const status =
+        deyeCachedAt !== undefined
+          ? ' (cached' + stale + ')'
+          : stale
+            ? ' (stale)'
+            : ''
       lines.push('🕒 Deye data: ' + seconds + ' s old' + status)
     }
   }

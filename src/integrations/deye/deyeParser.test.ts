@@ -1,11 +1,7 @@
 // Run with: npm test (Node 22.18+ strips TypeScript types natively).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  DeyeApiError,
-  parseDeyeLatest,
-  parseDeyeToken,
-} from './deyeParser.ts'
+import { DeyeApiError, parseDeyeLatest, parseDeyeToken } from './deyeParser.ts'
 
 const SN = 'TEST-INVERTER-SN'
 
@@ -64,17 +60,26 @@ test('parses a real device/latest response', () => {
 
 test('requires the inverter total instead of summing partial strings', () => {
   assert.throws(
-    () => parseDeyeLatest(
-      latestPayload({ TotalDCInputPower: null, DCPowerPV1: '1250', DCPowerPV2: '10' }),
-      SN,
-    ),
+    () =>
+      parseDeyeLatest(
+        latestPayload({
+          TotalDCInputPower: null,
+          DCPowerPV1: '1250',
+          DCPowerPV2: '10',
+        }),
+        SN,
+      ),
     { message: 'Missing Deye field: TotalDCInputPower' },
   )
 })
 
 test('reports a missing required field by name', () => {
   assert.throws(
-    () => parseDeyeLatest(latestPayload({ PVCumulativePowerGenerationActive: null }), SN),
+    () =>
+      parseDeyeLatest(
+        latestPayload({ PVCumulativePowerGenerationActive: null }),
+        SN,
+      ),
     { message: 'Missing Deye field: PVCumulativePowerGenerationActive' },
   )
 })
@@ -94,24 +99,35 @@ test('token cache key depends on origin, app and account only', async () => {
   assert.equal(key, tokenScope(base, 'app1', ' Me@Example.com ', 'secret'))
   assert.notEqual(key, tokenScope(base, 'app1', 'other@example.com', 'secret'))
   assert.notEqual(key, tokenScope(base, 'app2', 'me@example.com', 'secret'))
-  assert.notEqual(key, tokenScope('https://us1-developer.deyecloud.com/v1.0', 'app1', 'me@example.com', 'secret'))
+  assert.notEqual(
+    key,
+    tokenScope(
+      'https://us1-developer.deyecloud.com/v1.0',
+      'app1',
+      'me@example.com',
+      'secret',
+    ),
+  )
   assert.ok(!key.includes('example'))
 })
 
 test('rejects a response for another device', () => {
-  assert.throws(
-    () => parseDeyeLatest(latestPayload(), 'OTHER-SN'),
-    { message: 'Deye API did not return the configured device' },
-  )
+  assert.throws(() => parseDeyeLatest(latestPayload(), 'OTHER-SN'), {
+    message: 'Deye API did not return the configured device',
+  })
 })
 
 test('classifies auth and rate-limit codes', () => {
-  const auth = assertThrows(() => parseDeyeLatest({ code: '2101019', msg: 'auth invalid token' }, SN))
+  const auth = assertThrows(() =>
+    parseDeyeLatest({ code: '2101019', msg: 'auth invalid token' }, SN),
+  )
   assert.equal(auth.isAuthError, true)
   assert.equal(auth.isRateLimit, false)
   assert.equal(auth.message, 'Deye API returned code 2101019')
 
-  const limited = assertThrows(() => parseDeyeLatest({ code: '2101010', msg: 'exceed appId dayLimit' }, SN))
+  const limited = assertThrows(() =>
+    parseDeyeLatest({ code: '2101010', msg: 'exceed appId dayLimit' }, SN),
+  )
   assert.equal(limited.isAuthError, false)
   assert.equal(limited.isRateLimit, true)
 })
@@ -119,7 +135,12 @@ test('classifies auth and rate-limit codes', () => {
 test('parses a token response and computes the expiry', () => {
   const now = Date.parse('2026-12-23T20:00:00Z')
   const token = parseDeyeToken(
-    { code: '1000000', accessToken: 'abc', tokenType: 'bearer', expiresIn: '5183999' },
+    {
+      code: '1000000',
+      accessToken: 'abc',
+      tokenType: 'bearer',
+      expiresIn: '5183999',
+    },
     now,
   )
   assert.equal(token.accessToken, 'abc')

@@ -28,9 +28,10 @@ type DeviceStatsQueryInput = {
   endIso: string
 }
 
-export async function fetchLatestDeviceStatsForWindow(
-  { startIso, endIso }: DeviceStatsQueryInput,
-): Promise<DevicesStatsResult | null> {
+export async function fetchLatestDeviceStatsForWindow({
+  startIso,
+  endIso,
+}: DeviceStatsQueryInput): Promise<DevicesStatsResult | null> {
   const items = await queryItems<DeviceStatsRecord>({
     TableName: DEVICE_STATS_TABLE_NAME,
     KeyConditionExpression:

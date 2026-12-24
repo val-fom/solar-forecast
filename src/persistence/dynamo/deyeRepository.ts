@@ -5,7 +5,9 @@ import type { DeyeStats, DeyeToken } from '../../integrations/deye'
 
 // A slow DynamoDB call must not keep /solar from sending its report.
 const DYNAMO_TIMEOUT_MS = 2_000
-const callOptions = () => ({ abortSignal: AbortSignal.timeout(DYNAMO_TIMEOUT_MS) })
+const callOptions = () => ({
+  abortSignal: AbortSignal.timeout(DYNAMO_TIMEOUT_MS),
+})
 
 const statsKey = (deviceSn: string): string => `deyeStats#${deviceSn}`
 const tokenKey = (scope: string): string => `deyeToken#${scope}`
@@ -20,44 +22,65 @@ export type DeyeStatsRecord = {
   payload: DeyeStats
 }
 
-export async function saveDeyeStats(stats: DeyeStats, deviceSn: string): Promise<void> {
-  await putItem(config.DEVICE_STATS_TABLE_NAME, {
-    id: randomUUID(),
-    type: statsKey(deviceSn),
-    timestamp: new Date().toISOString(),
-    deviceSn,
-    payload: stats,
-  }, callOptions())
+export async function saveDeyeStats(
+  stats: DeyeStats,
+  deviceSn: string,
+): Promise<void> {
+  await putItem(
+    config.DEVICE_STATS_TABLE_NAME,
+    {
+      id: randomUUID(),
+      type: statsKey(deviceSn),
+      timestamp: new Date().toISOString(),
+      deviceSn,
+      payload: stats,
+    },
+    callOptions(),
+  )
 }
 
 async function latestByType<T>(type: string): Promise<T | null> {
-  const items = await queryItems<T>({
-    TableName: config.DEVICE_STATS_TABLE_NAME,
-    KeyConditionExpression: '#type = :type',
-    ExpressionAttributeNames: { '#type': 'type' },
-    ExpressionAttributeValues: { ':type': type },
-    ScanIndexForward: false,
-    ConsistentRead: true,
-    Limit: 1,
-  }, callOptions())
+  const items = await queryItems<T>(
+    {
+      TableName: config.DEVICE_STATS_TABLE_NAME,
+      KeyConditionExpression: '#type = :type',
+      ExpressionAttributeNames: { '#type': 'type' },
+      ExpressionAttributeValues: { ':type': type },
+      ScanIndexForward: false,
+      ConsistentRead: true,
+      Limit: 1,
+    },
+    callOptions(),
+  )
   return items[0] ?? null
 }
 
-export function fetchLatestDeyeStats(deviceSn: string): Promise<DeyeStatsRecord | null> {
+export function fetchLatestDeyeStats(
+  deviceSn: string,
+): Promise<DeyeStatsRecord | null> {
   return latestByType<DeyeStatsRecord>(statsKey(deviceSn))
 }
 
 type DeyeTokenRecord = { payload: DeyeToken }
 
-export async function saveDeyeToken(token: DeyeToken, scope: string): Promise<void> {
-  await putItem(config.DEVICE_STATS_TABLE_NAME, {
-    type: tokenKey(scope),
-    timestamp: TOKEN_SORT_KEY,
-    payload: token,
-  }, callOptions())
+export async function saveDeyeToken(
+  token: DeyeToken,
+  scope: string,
+): Promise<void> {
+  await putItem(
+    config.DEVICE_STATS_TABLE_NAME,
+    {
+      type: tokenKey(scope),
+      timestamp: TOKEN_SORT_KEY,
+      payload: token,
+    },
+    callOptions(),
+  )
 }
 
-export async function fetchLatestDeyeToken(scope: string): Promise<DeyeToken | null> {
+export async function fetchLatestDeyeToken(
+  scope: string,
+): Promise<DeyeToken | null> {
   const record = await latestByType<DeyeTokenRecord>(tokenKey(scope))
   return record?.payload ?? null
 }

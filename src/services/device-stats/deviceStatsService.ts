@@ -51,8 +51,7 @@ function enrichWithYesterdayData(
     // If the controller has reset/replaced its lifetime counter, do not
     // report a negative amount of energy as today's production.
     const dailyDelta =
-      previousTotal !== undefined &&
-      device.electric_total >= previousTotal
+      previousTotal !== undefined && device.electric_total >= previousTotal
         ? round(device.electric_total - previousTotal)
         : undefined
 

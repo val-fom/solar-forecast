@@ -108,7 +108,11 @@ export function parseDeyeLatest(payload: unknown, deviceSn: string): DeyeStats {
   if (Array.isArray(device.dataList)) {
     for (const entry of device.dataList) {
       const point = asObject(entry)
-      if (typeof point.key === 'string' && point.value !== null && point.value !== undefined) {
+      if (
+        typeof point.key === 'string' &&
+        point.value !== null &&
+        point.value !== undefined
+      ) {
         values.set(point.key, String(point.value))
       }
     }
@@ -147,7 +151,10 @@ export type DeyeToken = {
   expiresAt: string
 }
 
-export function parseDeyeToken(payload: unknown, now: number = Date.now()): DeyeToken {
+export function parseDeyeToken(
+  payload: unknown,
+  now: number = Date.now(),
+): DeyeToken {
   const response = assertDeyeSuccess(payload)
   const accessToken = response.accessToken
   if (typeof accessToken !== 'string' || accessToken === '') {
