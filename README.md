@@ -238,11 +238,26 @@ token. The Deye credentials are injected only into `morning`, `evening` and
 are refused, so the login body is never sent to another host.
 
 Keep `TUYA_DEVICE_ID` aligned with the MPPT controllers included in the report.
-The compact `/solar` output lists each controller in configuration order
-(currently four). An inactive controller can remain configured at 0 W if
-its lifetime counter is readable. Removing it also removes its historical
-production from the dynamically summed `Total` until that history is
-accounted for separately.
+The compact `/solar` output lists each controller in configuration order.
+
+### Retired hardware and the `Total` line
+
+`Total` is summed live from the configured MPPT lifetime counters and the
+Deye counter, so retiring a device would make it drop. The lifetime energy of
+retired hardware is therefore added back as one constant, the GitHub variable
+`LEGACY_PV_TOTAL_KWH` (variable of the `dev` environment, not a secret; the
+deploy fails if it is unset). Current value: **1155.9 kWh**, captured on
+2026-12-23 as the sum of
+
+- 88.9 kWh: final lifetime generation of the retired Growatt SPF inverter;
+- 1067 kWh: final lifetime counter of the retired third MakeSkyBlue MPPT.
+
+The constant is only added while at least one live source is known, so an
+outage still shows an em dash. **Order matters:** remove that MPPT from the
+`TUYA_DEVICE_ID` secret and set `LEGACY_PV_TOTAL_KWH` before the deploy,
+otherwise its energy is counted twice (or dropped). The retired hardware's
+history stays in the DynamoDB table (`growattStats#…` and legacy `deviceStats`
+records); nothing reads it any more.
 
 Important accounting notes:
 
@@ -253,7 +268,7 @@ Important accounting notes:
   than necessarily resetting at local midnight; treat as provisional.
 - Deye `PVCumulativePowerGenerationActive` counts only the Deye's own PV
   inputs and only since it was installed. It is **not** lifetime production
-  for the entire installation; keep retired Growatt/MPPT history separately.
+  for the entire installation; retired Growatt/MPPT history is added back via `LEGACY_PV_TOTAL_KWH`.
 - The house load, grid and battery values from Deye must not be added to PV
   generation. Some external MPPT energy enters the common battery bus.
 - `BatteryPower` was observed positive while the battery discharged (station
@@ -262,7 +277,7 @@ Important accounting notes:
   time zone in the Deye app may differ from Kyiv; daily counters reset at
   the station's local midnight.
 
-The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Deye samples under the `deyeStats#<deviceSn>` partition key in the existing DynamoDB table. The Deye counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented. Older `growattStats#…` records remain stored but are no longer read.
+The `/solar` report is available on demand and is also sent in the morning and evening scheduled runs. The legacy `/mppt_totals` command remains available. Each solar report saves Tuya samples as legacy `deviceStats` records and Deye samples under the `deyeStats#<deviceSn>` partition key in the existing DynamoDB table. The Deye counters and timestamps are stored for future historical analysis; a historical reporting command is not yet implemented. Older `growattStats#…` records remain stored (history of the retired Growatt inverter) but are no longer read or written.
 
 Tuya daily generation is matched by device ID against the latest snapshot from the previous UTC day. A missing baseline or decreasing counter is omitted rather than being reported as negative generation. This baseline is not a precise Kyiv-local midnight measurement, and Deye's daily counters can reset at a different day boundary.
 
@@ -303,31 +318,9 @@ API failures display a sanitized diagnostic without exposing credentials.
 
 Concurrent invocations are not protected by a distributed lock.
 
-Total is the sum of currently configured MPPT lifetime counters and
-Deye PV lifetime production. Missing provider data produces a sum of known contributions marked
+Total is the sum of currently configured MPPT lifetime counters,
+Deye PV lifetime production and the `LEGACY_PV_TOTAL_KWH` constant. Missing provider data produces a sum of known contributions marked
 `(partial)`. An em dash is used when no contribution is known. Missing daily
 baselines are shown as an em dash in the breakdown. House and grid telemetry are not
 displayed but Deye samples (including load and grid power) remain stored in DynamoDB.
 
-### Estimated net battery power (legacy Growatt helper)
-
-This helper was written for the Growatt `pBat` convention and is not wired
-to Deye. The battery estimate helper is kept for future diagnostics, but the
-compact `/solar` report does not display net battery power.
-The calculation is an **estimate**, not a BMS measurement:
-
-`Net battery (W) ≈ MakeSkyBlue DC power (W) − Growatt pBat (W)`
-
-For Growatt SPF, `pBat` uses the hardware convention **positive =
-battery discharge; negative = charging**. Thus a positive net estimate
-means charging. For example, external MPPT = 210.2 W and `pBat = -38 W`
-yield 248.2 W *estimated* net charging, not 172.2 W. The apparent
-agreement of 172.2 W with a separate BMS reading does not verify the
-sign convention. Confirm it against measurements if the Growatt API
-uses different semantics.
-
-The estimate assumes the external MPPT controllers feed the same battery
-DC bus and that the samples are nearly simultaneous. Conversion losses,
-other DC loads and delayed cloud telemetry cause differences from actual
-BMS/shunt measurements. No extra API call or CW24 integration is
-introduced.

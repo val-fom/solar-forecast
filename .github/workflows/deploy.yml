@@ -71,12 +71,14 @@ jobs:
           DEYE_DEVICE_SN: ${{ secrets.DEYE_DEVICE_SN }}
           # Optional, not a secret: a variable of the `dev` environment.
           DEYE_STATION_TIME_ZONE: ${{ vars.DEYE_STATION_TIME_ZONE }}
+          # Not a secret: a variable of the `dev` environment (see README).
+          LEGACY_PV_TOTAL_KWH: ${{ vars.LEGACY_PV_TOTAL_KWH }}
         shell: bash
         run: |
           set -euo pipefail
-          for name in SERVERLESS_ACCESS_KEY TELEGRAM_TOKEN TELEGRAM_CHAT_ID LAT LON SOUTH_ONLY TUYA_ACCESS_ID TUYA_ACCESS_SECRET TUYA_DEVICE_ID TUYA_GRID_SENSOR_DEVICE_ID TUYA_ENDPOINT DEYE_APP_ID DEYE_APP_SECRET DEYE_EMAIL DEYE_PASSWORD DEYE_DEVICE_SN; do
+          for name in SERVERLESS_ACCESS_KEY TELEGRAM_TOKEN TELEGRAM_CHAT_ID LAT LON SOUTH_ONLY TUYA_ACCESS_ID TUYA_ACCESS_SECRET TUYA_DEVICE_ID TUYA_GRID_SENSOR_DEVICE_ID TUYA_ENDPOINT DEYE_APP_ID DEYE_APP_SECRET DEYE_EMAIL DEYE_PASSWORD DEYE_DEVICE_SN LEGACY_PV_TOTAL_KWH; do
             if [[ -z "${!name}" ]]; then
-              echo "::error::Missing deployment secret: $name"
+              echo "::error::Missing deployment configuration: $name"
               exit 1
             fi
           done
