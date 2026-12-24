@@ -1,0 +1,10 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    # Security updates only: 0 disables routine version-bump PRs, while
+    # Dependabot security updates (enabled in the repository settings) still
+    # open PRs for vulnerable dependencies.
+    open-pull-requests-limit: 0
